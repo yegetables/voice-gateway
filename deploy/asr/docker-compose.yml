@@ -42,4 +42,4 @@ services:
     volumes:
       - ./data:/data
       - ./models:/data/models
-      - ./corpus:/data/corpus
+      - "${CORPUS_HOST_DIR:-./corpus}:/data/corpus"
