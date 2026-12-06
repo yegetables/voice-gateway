@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
-from typing import Any, Dict, Optional
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
 
 from app.audio_utils import decode_to_pcm16k, pcm_duration_sec
 from app.config import AppConfig
@@ -14,9 +16,17 @@ from app.polisher import polish_text, rule_clean_text
 LAST_DEBUG: Dict[str, Any] = {}
 
 
+@dataclass
+class ModelResult:
+    text: str
+    segments: List[Dict[str, Any]] = field(default_factory=list)
+
+
 def _resolve_request_mode(model_name: str, cfg: AppConfig) -> tuple[Optional[str], bool, bool]:
     """Return (explicit_ref_or_None, want_polish, structured).
-    - If model_name is an explicit enabled ref like 'online:doubao-ime-free' or 'offline:sensevoice-int8', run that model directly.
+
+    - If model_name is an explicit enabled ref like 'online:doubao-ime-free' or
+      'offline:sensevoice-int8', run that model directly.
     - Otherwise use configured primary -> optional fallback.
     """
     m = (model_name or "").strip()
@@ -32,7 +42,7 @@ def _resolve_request_mode(model_name: str, cfg: AppConfig) -> tuple[Optional[str
     return None, True, False
 
 
-async def _run_model_ref(ref: str, pcm16k: bytes, prompt: str, cfg: AppConfig) -> str:
+async def _run_model_ref(ref: str, pcm16k: bytes, prompt: str, cfg: AppConfig) -> ModelResult:
     if not ref or ":" not in ref:
         raise RuntimeError(f"无效的模型标识: {ref}")
     if not cfg.is_model_enabled(ref):
@@ -43,10 +53,40 @@ async def _run_model_ref(ref: str, pcm16k: bytes, prompt: str, cfg: AppConfig) -
         provider = next((p for p in cfg.online_providers if p.id == mid), None)
         if not provider:
             raise RuntimeError(f"在线模型不存在: {mid}")
-        return await transcribe_with_provider(pcm16k, provider, prompt=prompt)
+        text = await transcribe_with_provider(pcm16k, provider, prompt=prompt)
+        return ModelResult(text=text, segments=[])
     if kind == "offline":
-        return await offline_manager.transcribe(pcm16k, cfg.offline, model_id=mid)
+        text, segments = await offline_manager.transcribe(pcm16k, cfg.offline, model_id=mid)
+        return ModelResult(text=text, segments=segments)
     raise RuntimeError(f"不支持的模型类型: {kind}")
+
+
+_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]|[A-Za-z0-9']+|[^\s]")
+
+
+def _estimate_words(segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Approximate word timestamps by evenly splitting each segment's span."""
+    words: List[Dict[str, Any]] = []
+    for seg in segments:
+        text = (seg.get("text") or "").strip()
+        if not text:
+            continue
+        tokens = _TOKEN_RE.findall(text)
+        if not tokens:
+            continue
+        start = float(seg.get("start") or 0.0)
+        end = float(seg.get("end") or start)
+        span = max(0.0, end - start)
+        step = span / len(tokens)
+        for index, token in enumerate(tokens):
+            words.append(
+                {
+                    "word": token,
+                    "start": round(start + index * step, 3),
+                    "end": round(start + (index + 1) * step, 3),
+                }
+            )
+    return words
 
 
 async def run_transcription_pipeline(
@@ -79,12 +119,13 @@ async def run_transcription_pipeline(
         and cfg.routing.parallel_offline_fallback
     )
 
-    primary_res: Optional[str] = None
-    fallback_res: Optional[str] = None
+    primary_res: Optional[ModelResult] = None
+    fallback_res: Optional[ModelResult] = None
     primary_err: Optional[str] = None
     fallback_err: Optional[str] = None
     used_engine = primary_ref
     used_fallback = False
+    segments: List[Dict[str, Any]] = []
 
     t_asr_start = time.perf_counter()
     raw_text = ""
@@ -104,8 +145,9 @@ async def run_transcription_pipeline(
         else:
             primary_res = await _run_model_ref(primary_ref, pcm, prompt, cfg)
 
-        if primary_res:
-            raw_text = primary_res
+        if primary_res.text:
+            raw_text = primary_res.text
+            segments = primary_res.segments
         else:
             primary_err = "empty_result"
             if has_fallback:
@@ -133,7 +175,8 @@ async def run_transcription_pipeline(
             else:
                 fallback_res = await _run_model_ref(fallback_ref, pcm, prompt, cfg)
                 used_engine = f"{fallback_ref} (fallback from {primary_ref})"
-            raw_text = fallback_res
+            raw_text = fallback_res.text
+            segments = fallback_res.segments
         except Exception as e:
             fallback_err = str(e)
             raise RuntimeError(
@@ -162,6 +205,12 @@ async def run_transcription_pipeline(
     t_polish = round((time.perf_counter() - t_pol_start) * 1000, 1)
     t_total = round((time.perf_counter() - t0) * 1000, 1)
 
+    if not segments:
+        segments = [{"start": 0.0, "end": dur_sec, "text": raw_text}] if raw_text else []
+    for index, segment in enumerate(segments):
+        segment["id"] = index
+    words = _estimate_words(segments)
+
     record = {
         "text": final_text,
         "raw_text": raw_text,
@@ -172,12 +221,16 @@ async def run_transcription_pipeline(
         "primary_model": primary_ref,
         "fallback_model": fallback_ref or None,
         "used_fallback": used_fallback,
-        "primary_result": primary_res,
-        "fallback_result": fallback_res,
+        "primary_result": primary_res.text if primary_res else None,
+        "fallback_result": fallback_res.text if fallback_res else None,
         "primary_error": primary_err,
         "fallback_error": fallback_err,
         "model": model_name or "auto-polish",
         "duration_sec": dur_sec,
+        "segments": segments,
+        "words": words,
+        "timestamps_estimated": True,
+        "words_estimated": True,
         "timings_ms": {
             "decode": t_decode,
             "asr": t_asr,

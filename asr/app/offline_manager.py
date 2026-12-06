@@ -195,7 +195,9 @@ class OfflineModelManager:
             self._loaded_model_id = mid
             self._loaded_sig = sig
 
-    def _transcribe_sync(self, pcm16k: bytes, cfg: OfflineASRConfig, model_id: Optional[str] = None) -> str:
+    def _transcribe_sync(
+        self, pcm16k: bytes, cfg: OfflineASRConfig, model_id: Optional[str] = None
+    ) -> tuple[str, list[dict]]:
         self._ensure_loaded(cfg, model_id=model_id)
         samples = pcm_to_float32(pcm16k)
         duration = len(samples) / SAMPLE_RATE
@@ -204,39 +206,51 @@ class OfflineModelManager:
             stream = self._recognizer.create_stream()
             stream.accept_waveform(SAMPLE_RATE, samples)
             self._recognizer.decode_stream(stream)
-            return (stream.result.text or "").strip()
+            text = (stream.result.text or "").strip()
+            segments = [{"start": 0.0, "end": round(duration, 3), "text": text}] if text else []
+            return text, segments
+
+        def decode_segment(seg) -> Optional[dict]:
+            stream = self._recognizer.create_stream()
+            stream.accept_waveform(SAMPLE_RATE, seg.samples)
+            self._recognizer.decode_stream(stream)
+            text = (stream.result.text or "").strip()
+            if not text:
+                return None
+            start_sec = getattr(seg, "start", 0) / SAMPLE_RATE
+            end_sec = start_sec + len(seg.samples) / SAMPLE_RATE
+            return {"start": round(start_sec, 3), "end": round(end_sec, 3), "text": text}
 
         with self._lock:
             self._vad.reset()
             window = 512
-            texts = []
+            texts: list[str] = []
+            segments: list[dict] = []
             for start in range(0, len(samples), window):
                 chunk = samples[start : start + window]
                 if len(chunk) < window:
                     chunk = np.pad(chunk, (0, window - len(chunk)))
                 self._vad.accept_waveform(chunk)
                 while not self._vad.empty():
-                    seg = self._vad.front.samples
+                    seg = self._vad.front
                     self._vad.pop()
-                    stream = self._recognizer.create_stream()
-                    stream.accept_waveform(SAMPLE_RATE, seg)
-                    self._recognizer.decode_stream(stream)
-                    t = (stream.result.text or "").strip()
-                    if t:
-                        texts.append(t)
+                    item = decode_segment(seg)
+                    if item:
+                        texts.append(item["text"])
+                        segments.append(item)
             self._vad.flush()
             while not self._vad.empty():
-                seg = self._vad.front.samples
+                seg = self._vad.front
                 self._vad.pop()
-                stream = self._recognizer.create_stream()
-                stream.accept_waveform(SAMPLE_RATE, seg)
-                self._recognizer.decode_stream(stream)
-                t = (stream.result.text or "").strip()
-                if t:
-                    texts.append(t)
-            return "".join(texts).strip()
+                item = decode_segment(seg)
+                if item:
+                    texts.append(item["text"])
+                    segments.append(item)
+            return "".join(texts).strip(), segments
 
-    async def transcribe(self, pcm16k: bytes, cfg: OfflineASRConfig, model_id: Optional[str] = None) -> str:
+    async def transcribe(
+        self, pcm16k: bytes, cfg: OfflineASRConfig, model_id: Optional[str] = None
+    ) -> tuple[str, list[dict]]:
         return await asyncio.to_thread(self._transcribe_sync, pcm16k, cfg, model_id)
 
     async def start_download(self, model_id: str, mirror: str = "") -> Dict[str, Any]:

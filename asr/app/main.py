@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from app.config import OnlineProviderConfig, config_store, get_admin_secret
 from app.doubao_online import device_manager
+from app.errors import APIError, api_error_handler
 from app.offline_manager import OFFLINE_CATALOG, offline_manager
 from app.plugins.base import plugin_registry
 from app.plugins.corpus_studio import corpus_studio_plugin
@@ -20,6 +21,7 @@ from app.scheduler import LAST_DEBUG, run_transcription_pipeline
 STATIC_DIR = Path(__file__).parent / "static"
 
 app = FastAPI(title="Multi-Model ASR & Corpus Studio", version="0.2.0")
+app.add_exception_handler(APIError, api_error_handler)
 
 # Register built-in plugins
 plugin_registry.register(corpus_studio_plugin)
@@ -66,7 +68,12 @@ def verify_openai_key(
 ) -> None:
     provided = _extract_token(authorization, x_api_key)
     if not provided or not config_store.verify_and_touch_api_key(provided):
-        raise HTTPException(status_code=401, detail="OpenAI API Key 无效、已停用或未创建（请在 Web 控制台创建）")
+        raise APIError(
+            401,
+            "OpenAI API Key 无效、已停用或未创建（请在 Web 控制台创建）",
+            type_="authentication_error",
+            code="invalid_api_key",
+        )
 
 
 # ---- Web UI ----
@@ -97,16 +104,71 @@ async def list_models() -> Dict[str, Any]:
     return {"object": "list", "data": items}
 
 
+def _subtitle_timestamp(seconds: float, comma: bool) -> str:
+    seconds = max(0.0, float(seconds or 0.0))
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    whole = int(seconds % 60)
+    millis = int(round((seconds - int(seconds)) * 1000))
+    if millis >= 1000:
+        whole += 1
+        millis = 0
+    sep = "," if comma else "."
+    return f"{hours:02d}:{minutes:02d}:{whole:02d}{sep}{millis:03d}"
+
+
+def _render_subtitles(
+    segments: List[Dict[str, Any]],
+    fmt: str,
+    fallback_text: str = "",
+    duration: float = 0.0,
+) -> str:
+    items = segments or (
+        [{"start": 0.0, "end": duration, "text": fallback_text}] if fallback_text else []
+    )
+    if fmt == "vtt":
+        lines = ["WEBVTT", ""]
+        for seg in items:
+            lines.append(
+                f"{_subtitle_timestamp(seg.get('start', 0), False)} --> "
+                f"{_subtitle_timestamp(seg.get('end', 0), False)}"
+            )
+            lines.append(str(seg.get("text") or ""))
+            lines.append("")
+        return "\n".join(lines)
+
+    lines = []
+    for index, seg in enumerate(items, 1):
+        lines.append(str(index))
+        lines.append(
+            f"{_subtitle_timestamp(seg.get('start', 0), True)} --> "
+            f"{_subtitle_timestamp(seg.get('end', 0), True)}"
+        )
+        lines.append(str(seg.get("text") or ""))
+        lines.append("")
+    return "\n".join(lines)
+
+
 async def _handle_transcription(
     file: UploadFile,
     model: str,
     language: Optional[str],
     prompt: str,
     response_format: str,
+    timestamp_granularities: Optional[List[str]] = None,
 ):
+    fmt = (response_format or "json").lower()
+    if fmt not in ("json", "text", "srt", "vtt", "verbose_json"):
+        raise APIError(
+            400,
+            f"unsupported response_format: {fmt}",
+            param="response_format",
+            code="unsupported_response_format",
+        )
+
     audio_bytes = await file.read()
     if not audio_bytes:
-        raise HTTPException(status_code=400, detail="上传的音频文件为空")
+        raise APIError(400, "上传的音频文件为空", param="file", code="empty_audio")
 
     cfg = config_store.get()
     try:
@@ -117,7 +179,7 @@ async def _handle_transcription(
             cfg=cfg,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise APIError(500, str(e), type_="provider_error", code="provider_error")
 
     # Fire plugin hooks in background so ASR latency is unaffected
     asyncio.create_task(
@@ -129,16 +191,36 @@ async def _handle_transcription(
         )
     )
 
-    fmt = (response_format or "json").lower()
+    segments = res.get("segments") or []
+    words = res.get("words") or []
+    granularities = {str(g).lower() for g in (timestamp_granularities or [])}
+    include_segments = (not granularities) or ("segment" in granularities)
+    include_words = (not granularities) or ("word" in granularities)
+
     if fmt == "text":
         return PlainTextResponse(content=res["text"])
+    if fmt in ("srt", "vtt"):
+        return PlainTextResponse(
+            content=_render_subtitles(segments, fmt, res["text"], res["duration_sec"]),
+            media_type="text/plain",
+        )
     if fmt == "verbose_json":
-        return JSONResponse(
-            content={
-                "task": "transcribe",
-                "language": language or cfg.offline.language,
-                "duration": res["duration_sec"],
-                "text": res["text"],
+        payload = {
+            "task": "transcribe",
+            "language": language or cfg.offline.language,
+            "duration": res["duration_sec"],
+            "text": res["text"],
+            "segments": segments if include_segments else [],
+            "words": words if include_words else [],
+            # legacy flat fields (kept for one release)
+            "raw_text": res["raw_text"],
+            "cleaned_text": res["cleaned_text"],
+            "polished": res["polished"],
+            "polish_note": res["polish_note"],
+            "engine": res["engine"],
+            "used_fallback": res["used_fallback"],
+            "timings_ms": res["timings_ms"],
+            "x": {
                 "raw_text": res["raw_text"],
                 "cleaned_text": res["cleaned_text"],
                 "polished": res["polished"],
@@ -146,8 +228,11 @@ async def _handle_transcription(
                 "engine": res["engine"],
                 "used_fallback": res["used_fallback"],
                 "timings_ms": res["timings_ms"],
-            }
-        )
+                "timestamps_estimated": res.get("timestamps_estimated", True),
+                "words_estimated": res.get("words_estimated", True),
+            },
+        }
+        return JSONResponse(content=payload)
     return JSONResponse(content={"text": res["text"]})
 
 
@@ -158,8 +243,11 @@ async def create_transcription(
     language: Optional[str] = Form(default=None),
     prompt: str = Form(default=""),
     response_format: str = Form(default="json"),
+    timestamp_granularities: List[str] = Form(default=[], alias="timestamp_granularities[]"),
 ):
-    return await _handle_transcription(file, model, language, prompt, response_format)
+    return await _handle_transcription(
+        file, model, language, prompt, response_format, timestamp_granularities
+    )
 
 
 @app.get("/debug/last", dependencies=[Depends(verify_admin)])
@@ -232,8 +320,11 @@ async def admin_test_transcribe(
     language: Optional[str] = Form(default=None),
     prompt: str = Form(default=""),
     response_format: str = Form(default="verbose_json"),
+    timestamp_granularities: List[str] = Form(default=[], alias="timestamp_granularities[]"),
 ):
-    return await _handle_transcription(file, model, language, prompt, response_format)
+    return await _handle_transcription(
+        file, model, language, prompt, response_format, timestamp_granularities
+    )
 
 
 @app.post("/admin/api-keys", dependencies=[Depends(verify_admin)])
