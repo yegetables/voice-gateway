@@ -39,6 +39,7 @@ services:
       TZ: Asia/Shanghai
       ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
       API_KEY: "${API_KEY:-}"
+      PROVIDER_API_KEY_MAP: "${PROVIDER_API_KEY_MAP:-}"
       DATA_DIR: /data
     volumes:
       - ./data/tts:/data

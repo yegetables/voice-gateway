@@ -38,7 +38,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         {
             "id": "xiaomimimo",
-            "type": "openai_speech",
+            "type": "xiaomimimo",
             "locality": "online",
             "enabled": False,
             "base_url": "https://api.xiaomimimo.com/v1",

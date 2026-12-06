@@ -15,7 +15,7 @@ providers:
     enabled: true
 
   - id: xiaomimimo
-    type: openai_speech
+    type: xiaomimimo
     locality: online
     enabled: false
     base_url: https://api.xiaomimimo.com/v1

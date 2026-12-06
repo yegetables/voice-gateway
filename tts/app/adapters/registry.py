@@ -8,6 +8,7 @@ from app.adapters.espeak import EspeakAdapter
 from app.adapters.gpt_sovits import GptSovitsAdapter
 from app.adapters.mock import MockAdapter
 from app.adapters.openai_speech import OpenAISpeechAdapter
+from app.adapters.xiaomimimo import XiaomiMiMoAdapter
 from app.config import ProviderConfig
 
 ADAPTER_TYPES = {
@@ -15,6 +16,7 @@ ADAPTER_TYPES = {
     "espeak": EspeakAdapter,
     "openai_speech": OpenAISpeechAdapter,
     "gpt_sovits": GptSovitsAdapter,
+    "xiaomimimo": XiaomiMiMoAdapter,
 }
 
 
