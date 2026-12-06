@@ -37,6 +37,8 @@ docker compose -f deploy/stack/docker-compose.yml up -d
 
 默认使用 fnOS 的 `1panel-network` 和 `58715` / `58716` 高位端口；其他环境先 `docker network create 1panel-network`，或改 compose 的 `networks:`。
 
+线上（pve.fnos）**只使用远程镜像，不放源码**：目录只保留 compose、`.env` 和 `data/` 等持久化目录，`.env` 里 `PULL_POLICY=always`。详见 `deploy/README.md`。
+
 ## 本地构建
 
 两个 Dockerfile 都以仓库根为构建上下文：

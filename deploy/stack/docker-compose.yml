@@ -5,7 +5,7 @@ networks:
 services:
   asr:
     image: ghcr.1ms.run/yegetables/asr-docker:latest
-    pull_policy: missing
+    pull_policy: "${PULL_POLICY:-missing}"
     container_name: doubao-asr-server
     restart: unless-stopped
     ports:
@@ -28,7 +28,7 @@ services:
 
   tts:
     image: ghcr.1ms.run/yegetables/tts-docker:latest
-    pull_policy: missing
+    pull_policy: "${PULL_POLICY:-missing}"
     container_name: tts-gateway
     restart: unless-stopped
     ports:

@@ -9,7 +9,7 @@ services:
     # ==========================================================
     # 【方式 1：使用已发布镜像（默认）】
     image: ghcr.1ms.run/yegetables/tts-docker:latest
-    pull_policy: missing
+    pull_policy: "${PULL_POLICY:-missing}"
 
     # 【方式 2：本地源码构建（注释掉上面 image，取消下面 build 注释）】
     # build:
