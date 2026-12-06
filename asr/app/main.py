@@ -26,11 +26,25 @@ app.add_exception_handler(APIError, api_error_handler)
 # Register built-in plugins
 plugin_registry.register(corpus_studio_plugin)
 
+STT_CAPABILITIES = {
+    "kind": "stt",
+    "stream": False,
+    "timestamps": ["segment", "word"],
+    "srt": True,
+    "vtt": True,
+    "translations": False,
+    "diarize": False,
+    "hotwords": True,
+}
+
 BASE_OPENAI_MODELS = [
-    {"id": "auto-polish", "object": "model", "owned_by": "asr-server"},
-    {"id": "auto-raw", "object": "model", "owned_by": "asr-server"},
-    {"id": "doubao-structured", "object": "model", "owned_by": "asr-server"},
-    {"id": "whisper-1", "object": "model", "owned_by": "openai-compat"},
+    {"id": "auto-polish", "object": "model", "owned_by": "asr-server", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
+    {"id": "auto-raw", "object": "model", "owned_by": "asr-server", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
+    {"id": "doubao-structured", "object": "model", "owned_by": "asr-server", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
+    {"id": "whisper-1", "object": "model", "owned_by": "openai-compat", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
+    {"id": "group-stt/auto-polish", "object": "model", "owned_by": "asr-server", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
+    {"id": "group-stt/auto-raw", "object": "model", "owned_by": "asr-server", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
+    {"id": "group-stt/structured", "object": "model", "owned_by": "asr-server", "kind": "stt", "x_capabilities": STT_CAPABILITIES},
 ]
 
 
@@ -97,10 +111,36 @@ async def list_models() -> Dict[str, Any]:
     items: List[Dict[str, Any]] = [{**m, "created": now} for m in BASE_OPENAI_MODELS]
     for p in cfg.online_providers:
         if p.enabled:
-            items.append({"id": f"online:{p.id}", "object": "model", "owned_by": p.type, "created": now})
+            items.append(
+                {
+                    "id": f"online:{p.id}",
+                    "object": "model",
+                    "owned_by": p.type,
+                    "created": now,
+                    "kind": "stt",
+                    "x_capabilities": {
+                        **STT_CAPABILITIES,
+                        "locality": "online",
+                        "type": p.type,
+                    },
+                }
+            )
     for mid, on in cfg.offline.enabled_models.items():
         if on and mid in OFFLINE_CATALOG:
-            items.append({"id": f"offline:{mid}", "object": "model", "owned_by": "offline", "created": now})
+            items.append(
+                {
+                    "id": f"offline:{mid}",
+                    "object": "model",
+                    "owned_by": "offline",
+                    "created": now,
+                    "kind": "stt",
+                    "x_capabilities": {
+                        **STT_CAPABILITIES,
+                        "locality": "local",
+                        "engine": mid,
+                    },
+                }
+            )
     return {"object": "list", "data": items}
 
 
@@ -156,6 +196,7 @@ async def _handle_transcription(
     prompt: str,
     response_format: str,
     timestamp_granularities: Optional[List[str]] = None,
+    hotwords: str = "",
 ):
     fmt = (response_format or "json").lower()
     if fmt not in ("json", "text", "srt", "vtt", "verbose_json"):
@@ -171,12 +212,14 @@ async def _handle_transcription(
         raise APIError(400, "上传的音频文件为空", param="file", code="empty_audio")
 
     cfg = config_store.get()
+    effective_hotwords = (hotwords or "").strip() or (prompt or "").strip()
     try:
         res = await run_transcription_pipeline(
             audio_bytes=audio_bytes,
             model_name=model,
             prompt=prompt,
             cfg=cfg,
+            hotwords=effective_hotwords,
         )
     except Exception as e:
         raise APIError(500, str(e), type_="provider_error", code="provider_error")
@@ -244,9 +287,10 @@ async def create_transcription(
     prompt: str = Form(default=""),
     response_format: str = Form(default="json"),
     timestamp_granularities: List[str] = Form(default=[], alias="timestamp_granularities[]"),
+    x_hotwords: str = Form(default=""),
 ):
     return await _handle_transcription(
-        file, model, language, prompt, response_format, timestamp_granularities
+        file, model, language, prompt, response_format, timestamp_granularities, x_hotwords
     )
 
 
@@ -321,9 +365,10 @@ async def admin_test_transcribe(
     prompt: str = Form(default=""),
     response_format: str = Form(default="verbose_json"),
     timestamp_granularities: List[str] = Form(default=[], alias="timestamp_granularities[]"),
+    x_hotwords: str = Form(default=""),
 ):
     return await _handle_transcription(
-        file, model, language, prompt, response_format, timestamp_granularities
+        file, model, language, prompt, response_format, timestamp_granularities, x_hotwords
     )
 
 

@@ -1194,7 +1194,9 @@
       const fd = new FormData();
       fd.append("file", file, file.name || "record.webm");
       fd.append("model", document.getElementById("testModel").value);
-      fd.append("prompt", document.getElementById("testPrompt").value);
+      const _hot = document.getElementById("testPrompt").value;
+      fd.append("prompt", _hot);
+      fd.append("x_hotwords", _hot);
       fd.append("response_format", "verbose_json");
       try {
         const res = await api("/admin/test/transcribe", { method: "POST", body: fd });

@@ -33,6 +33,13 @@ def _resolve_request_mode(model_name: str, cfg: AppConfig) -> tuple[Optional[str
     ml = m.lower()
     if m.startswith("online:") or m.startswith("offline:"):
         return m, cfg.polish.enabled, False
+    if ml.startswith("group-stt/"):
+        alias = ml.split("/", 1)[1]
+        if alias in ("auto-raw", "raw"):
+            return None, False, False
+        if alias in ("structured", "auto-structured", "doubao-structured"):
+            return None, True, True
+        return None, True, False
     if ml in ("auto-raw", "raw", "whisper-1-raw"):
         return None, False, False
     if ml in ("doubao-structured", "auto-structured", "structured"):
@@ -94,6 +101,7 @@ async def run_transcription_pipeline(
     model_name: str,
     prompt: str,
     cfg: AppConfig,
+    hotwords: str = "",
 ) -> Dict[str, Any]:
     global LAST_DEBUG
     t0 = time.perf_counter()
@@ -197,7 +205,7 @@ async def run_transcription_pipeline(
     t_pol_start = time.perf_counter()
     if want_polish:
         final_text, cleaned_text, polished, polish_note = await polish_text(
-            raw_text, cfg.polish, hint_prompt=prompt, structured=structured
+            raw_text, cfg.polish, hint_prompt=hotwords, structured=structured
         )
     else:
         cleaned_text = rule_clean_text(raw_text) if cfg.polish.rule_clean_enabled else raw_text
