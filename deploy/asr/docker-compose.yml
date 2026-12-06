@@ -1,0 +1,45 @@
+networks:
+  1panel-network:
+    external: true
+
+services:
+  asr:
+    # ==========================================================
+    # 镜像切换（二选一：通过注释一键切换在线镜像 / 本地构建）
+    # ==========================================================
+    # 【方式 1：使用已发布镜像（默认）】
+    image: ghcr.1ms.run/yegetables/asr-docker:latest
+    pull_policy: missing
+
+    # 【方式 2：本地源码构建（注释掉上面 image，取消下面 build 注释）】
+    # build:
+    #   context: ../..
+    #   dockerfile: asr/Dockerfile
+    #   args:
+    #     APT_MIRROR: "https://mirrors.ustc.edu.cn"
+    #     PIP_INDEX_URL: "https://mirrors.huaweicloud.com/repository/pypi/simple"
+
+    container_name: doubao-asr-server
+    restart: unless-stopped
+    ports:
+      - "58715:8000"
+
+    networks:
+      - 1panel-network
+
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
+      PRIMARY_MODEL: "${PRIMARY_MODEL:-online:doubao-ime-free}"
+      FALLBACK_MODEL: "${FALLBACK_MODEL:-offline:sensevoice-int8}"
+      POLISH_ENABLED: "${POLISH_ENABLED:-false}"
+      POLISH_API_BASE: "${POLISH_API_BASE:-}"
+      POLISH_API_KEY: "${POLISH_API_KEY:-}"
+      POLISH_MODEL: "${POLISH_MODEL:-}"
+      OFFLINE_NUM_THREADS: "${OFFLINE_NUM_THREADS:-4}"
+      OFFLINE_DOWNLOAD_MIRROR: "${OFFLINE_DOWNLOAD_MIRROR:-}"
+
+    volumes:
+      - ./data:/data
+      - ./models:/data/models
+      - ./corpus:/data/corpus

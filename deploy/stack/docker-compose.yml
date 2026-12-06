@@ -1,0 +1,44 @@
+networks:
+  1panel-network:
+    external: true
+
+services:
+  asr:
+    image: ghcr.1ms.run/yegetables/asr-docker:latest
+    pull_policy: missing
+    container_name: doubao-asr-server
+    restart: unless-stopped
+    ports:
+      - "58715:8000"
+    networks:
+      - 1panel-network
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
+      PRIMARY_MODEL: "${ASR_PRIMARY_MODEL:-online:doubao-ime-free}"
+      FALLBACK_MODEL: "${ASR_FALLBACK_MODEL:-offline:sensevoice-int8}"
+      POLISH_ENABLED: "${POLISH_ENABLED:-false}"
+      POLISH_API_BASE: "${POLISH_API_BASE:-}"
+      POLISH_API_KEY: "${POLISH_API_KEY:-}"
+      POLISH_MODEL: "${POLISH_MODEL:-}"
+      OFFLINE_NUM_THREADS: "${OFFLINE_NUM_THREADS:-4}"
+      OFFLINE_DOWNLOAD_MIRROR: "${OFFLINE_DOWNLOAD_MIRROR:-}"
+    volumes:
+      - ./data/asr:/data
+
+  tts:
+    image: ghcr.1ms.run/yegetables/tts-docker:latest
+    pull_policy: missing
+    container_name: tts-gateway
+    restart: unless-stopped
+    ports:
+      - "${TTS_PORT:-58716}:8000"
+    networks:
+      - 1panel-network
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
+      API_KEY: "${API_KEY:-}"
+      DATA_DIR: /data
+    volumes:
+      - ./data/tts:/data

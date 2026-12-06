@@ -22,14 +22,17 @@ RUN if [ -n "$APT_MIRROR" ]; then \
 
 WORKDIR /srv
 
-COPY requirements.txt .
+COPY asr/requirements.txt .
 RUN if [ -n "$PIP_INDEX_URL" ]; then \
       pip install --no-cache-dir -i "$PIP_INDEX_URL" -r requirements.txt; \
     else \
       pip install --no-cache-dir -r requirements.txt; \
     fi
 
-COPY app ./app
+COPY shared/voice_sdk ./shared/voice_sdk
+RUN pip install --no-cache-dir ./shared/voice_sdk
+
+COPY asr/app ./app
 
 RUN mkdir -p /data /data/models /data/corpus
 

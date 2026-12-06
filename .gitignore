@@ -1,9 +1,8 @@
-__pycache__/
-*.py[cod]
-.env
-data/
-models/
-corpus/
-.DS_Store
 .venv/
-venv/
+__pycache__/
+*.pyc
+.env
+**/data/
+**/models/
+**/corpus/
+**/.pytest_cache/

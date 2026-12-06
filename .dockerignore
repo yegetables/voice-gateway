@@ -1,0 +1,11 @@
+.git
+.github
+docs
+deploy
+scripts
+.venv
+**/__pycache__
+**/*.pyc
+**/data
+**/models
+**/corpus
