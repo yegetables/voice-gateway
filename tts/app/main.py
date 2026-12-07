@@ -326,7 +326,7 @@ async def _sse_stream(
 # ---------------------------------------------------------------- voices
 
 @app.get("/v1/audio/voices")
-async def list_voices(_: str = Depends(verify_api_key)) -> Dict[str, Any]:
+async def list_voices() -> Dict[str, Any]:
     return {"object": "list", "data": state.voices.list()}
 
 
