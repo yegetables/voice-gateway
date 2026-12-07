@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, Header, Query, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 
@@ -53,7 +53,11 @@ def verify_api_key(
     x_api_key: Optional[str] = Header(default=None),
 ) -> str:
     token = _token(authorization, x_api_key)
-    if API_KEY and token != API_KEY:
+    if API_KEY and token == API_KEY:
+        return token
+    if state.keys.verify(token):
+        return token
+    if API_KEY or state.keys.count() > 0:
         raise APIError(401, "Invalid API key", type_="authentication_error", code="invalid_api_key")
     return token
 
@@ -148,12 +152,12 @@ def _model_entries() -> list[Dict[str, Any]]:
 
 
 @app.get("/v1/models")
-async def list_models(_: str = Depends(verify_api_key)) -> Dict[str, Any]:
+async def list_models() -> Dict[str, Any]:
     return {"object": "list", "data": _model_entries()}
 
 
 @app.get("/v1/models/{model_id:path}")
-async def get_model(model_id: str, _: str = Depends(verify_api_key)) -> Dict[str, Any]:
+async def get_model(model_id: str) -> Dict[str, Any]:
     for entry in _model_entries():
         if entry["id"] == model_id:
             return entry
@@ -372,7 +376,44 @@ async def admin_state(_: str = Depends(verify_admin)) -> Dict[str, Any]:
     snapshot = state.snapshot()
     snapshot["voices"] = state.voices.list()
     snapshot["stats"] = state.stats.summary(7)
+    snapshot["api_keys"] = state.keys.list()
     return snapshot
+
+
+@app.get("/admin/api-keys")
+async def admin_list_keys(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {"object": "list", "data": state.keys.list()}
+
+
+@app.post("/admin/api-keys")
+async def admin_create_key(request: Request, _: str = Depends(verify_admin)) -> Dict[str, Any]:
+    body = await request.json()
+    try:
+        item = state.keys.create(
+            name=str(body.get("name") or ""),
+            key=str(body.get("key") or ""),
+        )
+    except ValueError as exc:
+        raise APIError(400, str(exc), code="invalid_request") from exc
+    return {"ok": True, "created": item}
+
+
+@app.post("/admin/api-keys/{key_id}/toggle")
+async def admin_toggle_key(
+    key_id: str, request: Request, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    body = await request.json()
+    try:
+        state.keys.toggle(key_id, bool(body.get("enabled", False)))
+    except ValueError as exc:
+        raise APIError(404, str(exc), code="key_not_found") from exc
+    return {"ok": True}
+
+
+@app.delete("/admin/api-keys/{key_id}")
+async def admin_delete_key(key_id: str, _: str = Depends(verify_admin)) -> Dict[str, Any]:
+    state.keys.delete(key_id)
+    return {"ok": True}
 
 
 @app.post("/admin/reload")

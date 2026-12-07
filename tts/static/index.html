@@ -24,6 +24,15 @@
       overflow: auto; font-size: 12px; color: #9aa0aa; white-space: pre-wrap; }
     .ok { color: #67d391; }
     .err { color: #ff7b72; }
+    details.panel { margin-top: 28px; border: 1px solid #2a2f3a; border-radius: 8px; padding: 4px 16px 16px; background: #12151b; }
+    details.panel summary { cursor: pointer; color: #9aa0aa; font-size: 13px; padding: 12px 0; }
+    .key-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+    .key-row code { background: #0c0f14; padding: 4px 6px; border-radius: 5px; font-size: 12px; }
+    .key-row .name { color: #8a8f98; font-size: 12px; }
+    .key-row button { margin: 0; padding: 5px 10px; font-size: 12px; background: #2a3140; color: #e6e6e6; }
+    .key-row button.danger { background: #5a2328; color: #ffb3b3; }
+    .keys { font-size: 13px; color: #8a8f98; margin-top: 8px; }
+    .api-info { margin-top: 14px; }
   </style>
 </head>
 <body>
@@ -58,10 +67,40 @@
   <button id="go">合成</button>
   <audio id="player" controls hidden></audio>
   <pre id="log" hidden></pre>
+
+  <details class="panel">
+    <summary>API 与密钥管理</summary>
+
+    <div class="row">
+      <div>
+        <label for="apiKey">API Key（合成时使用）</label>
+        <input id="apiKey" placeholder="sk-tts-..." />
+      </div>
+      <div>
+        <label for="adminSecret">管理员密钥（ADMIN_SECRET）</label>
+        <input id="adminSecret" type="text" placeholder="change-me" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="keyName">新 Key 名称</label>
+        <input id="keyName" placeholder="例如 my-app" />
+      </div>
+      <div style="align-self:end">
+        <button id="createKey">创建 API Key</button>
+        <button id="refreshKeys" style="background:#2a3140;color:#e6e6e6">刷新</button>
+      </div>
+    </div>
+
+    <div id="keyList" class="keys">填写管理员密钥后可管理 API Key。</div>
+    <pre id="apiInfo" class="api-info"></pre>
+  </details>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const STORAGE_KEY = "tts_api_key";
 const log = (msg, cls) => {
   const el = $("log");
   el.hidden = false;
@@ -83,9 +122,28 @@ const VOICE_LABELS = {
   ru: "ru 俄语",
 };
 
+$("apiKey").value = localStorage.getItem(STORAGE_KEY) || "";
+$("apiKey").addEventListener("input", () => {
+  localStorage.setItem(STORAGE_KEY, $("apiKey").value.trim());
+});
+
+function authHeaders() {
+  const key = $("apiKey").value.trim();
+  return key ? { Authorization: `Bearer ${key}` } : {};
+}
+
+function adminHeaders() {
+  const secret = $("adminSecret").value.trim();
+  return secret ? { Authorization: `Bearer ${secret}` } : {};
+}
+
 async function loadRegisteredVoices() {
   try {
-    const r = await fetch("/v1/audio/voices");
+    const r = await fetch("/v1/audio/voices", { headers: authHeaders() });
+    if (!r.ok) {
+      REGISTERED_VOICES = [];
+      return;
+    }
     const j = await r.json();
     REGISTERED_VOICES = (j.data || []).map((v) => ({
       value: v.id,
@@ -138,6 +196,96 @@ async function loadModels() {
   }
 }
 
+async function refreshKeys() {
+  const box = $("keyList");
+  box.textContent = "";
+  if (!adminHeaders().Authorization) {
+    box.textContent = "填写管理员密钥后可管理 API Key。";
+    return;
+  }
+  try {
+    const r = await fetch("/admin/api-keys", { headers: adminHeaders() });
+    if (!r.ok) {
+      box.textContent = "读取失败：管理员密钥无效？";
+      return;
+    }
+    const j = await r.json();
+    const list = j.data || [];
+    if (!list.length) {
+      box.textContent = "还没有 API Key。";
+      return;
+    }
+    for (const k of list) {
+      const row = document.createElement("div");
+      row.className = "key-row";
+      const code = document.createElement("code");
+      code.textContent = k.key;
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = k.name || "";
+      const copy = document.createElement("button");
+      copy.textContent = "复制";
+      copy.onclick = () => navigator.clipboard.writeText(k.key);
+      const toggle = document.createElement("button");
+      toggle.textContent = k.enabled ? "停用" : "启用";
+      toggle.onclick = () => adminAction(`/admin/api-keys/${k.id}/toggle`, "POST", { enabled: !k.enabled });
+      const del = document.createElement("button");
+      del.className = "danger";
+      del.textContent = "删除";
+      del.onclick = () => adminAction(`/admin/api-keys/${k.id}`, "DELETE");
+      row.append(code, name, copy, toggle, del);
+      box.appendChild(row);
+    }
+  } catch (e) {
+    box.textContent = "读取失败: " + e;
+  }
+}
+
+async function adminAction(path, method, body) {
+  const headers = { ...adminHeaders() };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    log(JSON.stringify(j.error || j), "err");
+    return;
+  }
+  await refreshKeys();
+}
+
+$("refreshKeys").addEventListener("click", refreshKeys);
+$("createKey").addEventListener("click", async () => {
+  if (!adminHeaders().Authorization) return log("先填写管理员密钥", "err");
+  const r = await fetch("/admin/api-keys", {
+    method: "POST",
+    headers: { ...adminHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ name: $("keyName").value.trim() }),
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    return log(JSON.stringify(j.error || j), "err");
+  }
+  const j = await r.json();
+  if (j.created && j.created.key) {
+    $("apiKey").value = j.created.key;
+    localStorage.setItem(STORAGE_KEY, j.created.key);
+  }
+  $("keyName").value = "";
+  await refreshKeys();
+});
+
+$("apiInfo").textContent = `POST /v1/audio/speech
+Authorization: Bearer <你的 API Key>
+Content-Type: application/json
+
+{"model":"group-tts/auto","input":"你好","voice":"auto","response_format":"mp3"}
+
+GET /v1/models  （公开，可发现模型与预设音色）`;
+
 $("model").addEventListener("change", refreshVoicePresets);
 
 $("go").addEventListener("click", async () => {
@@ -155,7 +303,7 @@ $("go").addEventListener("click", async () => {
     const t0 = performance.now();
     const r = await fetch("/v1/audio/speech", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify(body),
     });
     if (!r.ok) {
@@ -176,6 +324,7 @@ $("go").addEventListener("click", async () => {
 });
 
 loadModels();
+refreshKeys();
 </script>
 </body>
 </html>

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from app.adapters.registry import AdapterRegistry
 from app.config import AppConfig, load_config
+from app.keys import KeyStore
 from app.routing import Router
 from app.stats import StatsStore
 from app.voices import VoiceStore
@@ -10,6 +11,7 @@ from app.voices import VoiceStore
 
 class AppState:
     def __init__(self) -> None:
+        self.keys = KeyStore()
         self.voices = VoiceStore()
         self.stats = StatsStore()
         self.cfg = load_config()
