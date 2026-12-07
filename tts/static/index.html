@@ -71,6 +71,17 @@ const log = (msg, cls) => {
 
 let MODEL_VOICES = {};
 let REGISTERED_VOICES = [];
+const VOICE_LABELS = {
+  en: "en 英语",
+  cmn: "cmn 中文",
+  yue: "yue 粤语",
+  ja: "ja 日语",
+  ko: "ko 韩语",
+  fr: "fr 法语",
+  de: "de 德语",
+  es: "es 西班牙语",
+  ru: "ru 俄语",
+};
 
 async function loadRegisteredVoices() {
   try {
@@ -98,7 +109,7 @@ function refreshVoicePresets() {
     if (label) opt.label = label;
     dl.appendChild(opt);
   };
-  presets.forEach((v) => add(v, ""));
+  presets.forEach((v) => add(v, VOICE_LABELS[v] || ""));
   REGISTERED_VOICES.forEach((v) => add(v.value, v.label));
 }
 

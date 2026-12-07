@@ -24,18 +24,22 @@ LANG_VOICES = {
 
 class EspeakAdapter(BaseAdapter):
     type = "espeak"
-    preset_voices = ["en", "cmn", "yue", "ja", "ko", "fr", "de", "es", "ru"]
+    preset_voices = ["auto", "en", "cmn", "yue", "ja", "ko", "fr", "de", "es", "ru"]
 
     def _pick_voice(self, req: SynthRequest) -> str:
-        if req.voice and req.voice.type == "preset" and req.voice.name:
-            return req.voice.name
+        chosen = ((req.voice.name if req.voice else "") or "").strip()
         lang = (req.lang or (req.voice.lang if req.voice else "") or "").lower()
+        if chosen and chosen.lower() != "auto":
+            return chosen
         if lang:
-            return LANG_VOICES.get(lang.split("-")[0], self.provider.voice or "en")
-        # espeak's default is English; pick Mandarin when the text is CJK.
+            mapped = LANG_VOICES.get(lang.split("-")[0], "")
+            if mapped:
+                return mapped
+        # auto: pick Mandarin for CJK text, English otherwise.
         if any("\u4e00" <= ch <= "\u9fff" for ch in req.text):
             return "cmn"
-        return self.provider.voice or "en"
+        default = (self.provider.voice or "auto").strip()
+        return "en" if default.lower() == "auto" else default
 
     async def health(self) -> bool:
         return shutil.which("espeak-ng") is not None

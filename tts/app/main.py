@@ -129,9 +129,10 @@ def _model_entries() -> list[Dict[str, Any]]:
     for provider in state.cfg.providers:
         if not provider.enabled:
             continue
+        model_id = f"{provider.id}/{provider.model}" if provider.model else provider.id
         data.append(
             {
-                "id": provider.id,
+                "id": model_id,
                 "object": "model",
                 "owned_by": "provider",
                 "created": created,
@@ -143,21 +144,6 @@ def _model_entries() -> list[Dict[str, Any]]:
                 },
             }
         )
-        if provider.model:
-            data.append(
-                {
-                    "id": f"{provider.id}/{provider.model}",
-                    "object": "model",
-                    "owned_by": "provider",
-                    "created": created,
-                    "kind": "tts",
-                    "x_capabilities": {
-                    "locality": provider.locality,
-                    "type": provider.type,
-                    "voices": _preset_voices(provider.type),
-                },
-                }
-            )
     return data
 
 

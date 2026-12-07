@@ -28,7 +28,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "type": "espeak",
             "locality": "local",
             "enabled": True,
-            "voice": "en",
+            "voice": "auto",
         },
         {
             "id": "mock",

@@ -7,7 +7,7 @@ providers:
     type: espeak
     locality: local
     enabled: true
-    voice: en
+    voice: auto
 
   - id: mock
     type: mock
