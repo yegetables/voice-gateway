@@ -251,6 +251,9 @@ code, .mono { font-family: var(--code); font-size: 11.5px; }
 .input:focus, .select:focus, .textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.field > .btn { align-self: flex-start; }
+.member-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.member-row .select, .member-row .input { width: 100%; }
 
 /* ---- tables ---- */
 .table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -271,15 +274,23 @@ code, .mono { font-family: var(--code); font-size: 11.5px; }
 }
 
 /* ---- modal ---- */
+/* `* { margin: 0 }` above kills the UA `margin: auto` that centers a dialog,
+   so pin it to the viewport and center both axes explicitly. */
 dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100vh - 32px);
   border: 1px solid var(--line); border-radius: 14px; padding: 0;
   background: var(--card); color: var(--fg); width: min(560px, calc(100vw - 32px));
   box-shadow: var(--shadow);
 }
+dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .modal-head h3 { font-size: 14px; font-weight: 600; }
-.modal-body { padding: 16px 18px; max-height: 70vh; overflow: auto; }
+.modal-body { padding: 16px 18px; max-height: 70vh; min-height: 0; overflow: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
 
 /* ---- toast ---- */
