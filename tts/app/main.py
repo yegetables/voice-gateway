@@ -5,11 +5,12 @@ import base64
 import json
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, Header, Query, Request, Response
+from fastapi import Cookie, Depends, FastAPI, Header, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +25,8 @@ from app.state import state
 
 API_KEY = os.getenv("API_KEY", "").strip()
 ADMIN_SECRET = os.getenv("ADMIN_SECRET", "").strip()
+ADMIN_COOKIE = "tts_admin_secret"
+ADMIN_COOKIE_MAX_AGE = 10 * 365 * 24 * 3600
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 ALLOWED_FORMATS = {"mp3", "opus", "aac", "flac", "wav", "pcm"}
@@ -69,12 +72,14 @@ def verify_api_key(
 def verify_admin(
     authorization: Optional[str] = Header(default=None),
     x_admin_secret: Optional[str] = Header(default=None),
+    tts_admin_secret: Optional[str] = Cookie(default=None),
 ) -> str:
     if not ADMIN_SECRET:
         raise APIError(503, "ADMIN_SECRET is not set", code="service_unavailable")
-    if _token(authorization, x_admin_secret) != ADMIN_SECRET:
+    token = _token(authorization, x_admin_secret) or (tts_admin_secret or "").strip()
+    if not token or not secrets.compare_digest(token, ADMIN_SECRET):
         raise APIError(401, "Invalid admin secret", type_="authentication_error", code="invalid_admin_secret")
-    return ""
+    return token
 
 
 # ---------------------------------------------------------------- basics
@@ -371,7 +376,28 @@ async def usage(days: int = Query(default=7, ge=1, le=90), _: str = Depends(veri
 
 
 @app.post("/admin/auth/verify")
-async def admin_verify(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+async def admin_verify(
+    response: Response, token: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    response.set_cookie(
+        key=ADMIN_COOKIE,
+        value=token,
+        max_age=ADMIN_COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return {"ok": True}
+
+
+@app.post("/admin/auth/logout")
+async def admin_logout(response: Response) -> Dict[str, Any]:
+    response.delete_cookie(ADMIN_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/admin/auth/check")
+async def admin_check(_: str = Depends(verify_admin)) -> Dict[str, Any]:
     return {"ok": True}
 
 
