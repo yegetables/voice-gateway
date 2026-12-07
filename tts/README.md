@@ -13,7 +13,7 @@
 
 ```bash
 cd tts-docker
-cp .env.example .env          # 改掉 ADMIN_SECRET
+cp .env.example .env          # 可选：设置 ACCESS_TOKEN
 docker compose up -d
 ```
 
@@ -67,7 +67,7 @@ git push origin v0.1.0
 
 ```bash
 curl -X POST http://127.0.0.1:58716/admin/reload \
-  -H "Authorization: Bearer $ADMIN_SECRET"
+  -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 ## 接口
@@ -108,7 +108,7 @@ curl -N -X POST http://127.0.0.1:58716/tts \
 
 ```bash
 curl http://127.0.0.1:58716/admin/state \
-  -H "Authorization: Bearer $ADMIN_SECRET"
+  -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 ## 配置

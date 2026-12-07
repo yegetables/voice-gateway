@@ -6,7 +6,7 @@
   const {
     $, $$, esc, state, t, tf, toast, request, adminRequest, login, logout,
     openModal, setView, pageHead, stat, needAdminView, readFileDataURL,
-    applyLang, applyTheme, route, setLang, setTheme,
+    logsPage, adminKeysPanel, applyLang, applyTheme, route, setLang, setTheme,
   } = window.VG;
 
   const STRINGS = {
@@ -92,7 +92,7 @@
       "panel.byDayProvider": "按天 / 供应商", "stat.requests7": "请求",
       "stat.audio7": "音频",
       "plugins.title": "插件", "plugins.sub": "适配器插件与它们声明的预设。插件市场后续接入。",
-      "settings.title": "设置", "settings.sub": "管理员密钥、语言、主题与网关信息。",
+      "settings.title": "设置", "settings.sub": "访问令牌、管理员 Key、语言与主题。",
       "panel.admin": "管理员", "field.adminSecret": "ADMIN_SECRET",
       "hint.admin": "登录后写入 cookie，不保存在页面。",
       "action.login": "登录", "action.logout": "退出",
@@ -190,7 +190,7 @@
       "panel.byDayProvider": "By day / provider", "stat.requests7": "Requests",
       "stat.audio7": "Audio",
       "plugins.title": "Plugins", "plugins.sub": "Adapter plugins and their presets. Marketplace later.",
-      "settings.title": "Settings", "settings.sub": "Admin secret, language, theme and gateway info.",
+      "settings.title": "Settings", "settings.sub": "Access token, admin keys, language and theme.",
       "panel.admin": "Admin", "field.adminSecret": "ADMIN_SECRET",
       "hint.admin": "Stored in a cookie after login; not kept in the page.",
       "action.login": "Log in", "action.logout": "Log out",
@@ -211,7 +211,7 @@
   const TITLES = {
     overview: "nav.overview", playground: "nav.playground", providers: "nav.providers",
     routing: "nav.routing", voices: "nav.voices", gateway: "nav.gateway",
-    usage: "nav.usage", plugins: "nav.plugins", settings: "nav.settings",
+    usage: "nav.usage", logs: "nav.logs", plugins: "nav.plugins", settings: "nav.settings",
   };
 
   state.apiKey = localStorage.getItem("vg_api_key") || "";
@@ -1025,9 +1025,15 @@ Content-Type: application/json
 
   // --------------------------------------------------------------- settings
 
-  function pageSettings() {
+  async function pageSettings() {
     const theme = VG.getThemeSetting();
     const lang = VG.getLangSetting();
+    let adminPanel;
+    try {
+      adminPanel = await adminKeysPanel({ onChanged: () => pageSettings() });
+    } catch (error) {
+      return needAdminView(error);
+    }
     setView(`
       ${pageHead(t("settings.title"), t("settings.sub"))}
       <section class="panel">
@@ -1043,6 +1049,7 @@ Content-Type: application/json
         </div>
         <div class="row"><button class="btn primary" id="saveAdmin">${t("action.login")}</button></div>
       </section>
+      ${adminPanel.html}
       <section class="panel">
         <h3>${t("panel.appearance")}</h3>
         <div class="field">
@@ -1105,6 +1112,7 @@ GET  /admin/overview</pre>
         toast(error.message, true);
       }
     };
+    adminPanel.bind($("#view"));
   }
 
   // ------------------------------------------------------------------ router
@@ -1117,6 +1125,7 @@ GET  /admin/overview</pre>
     voices: pageVoices,
     gateway: pageGateway,
     usage: pageUsage,
+    logs: logsPage(),
     plugins: pagePlugins,
     settings: pageSettings,
   };

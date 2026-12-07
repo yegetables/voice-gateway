@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 import secrets
@@ -22,9 +23,11 @@ from app.config import AppConfig, save_config
 from app.errors import APIError, api_error_handler
 from app.schemas import NativeTTSRequest, SpeechRequest, VoiceCreate
 from app.state import state
+from voice_sdk.runtime import data_dir, log_files, read_log_tail, resolve_access_token, setup_logging
 
 API_KEY = os.getenv("API_KEY", "").strip()
-ADMIN_SECRET = os.getenv("ADMIN_SECRET", "").strip()
+ACCESS_TOKEN, ACCESS_TOKEN_SOURCE = resolve_access_token(prefix="sk-admin")
+LOG_PATH = setup_logging(service="tts")
 ADMIN_COOKIE = "tts_admin_secret"
 ADMIN_COOKIE_MAX_AGE = 10 * 365 * 24 * 3600
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -48,6 +51,12 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 if SHARED_WEB_DIR.is_dir():
     app.mount("/shared", StaticFiles(directory=SHARED_WEB_DIR), name="shared")
+
+logging.getLogger("tts").info("tts-docker %s starting", app.version)
+print(f"[tts-docker] v{app.version} starting  data={data_dir()}  logs={LOG_PATH}", flush=True)
+print(f"[tts-docker] access token source: {ACCESS_TOKEN_SOURCE}", flush=True)
+if ACCESS_TOKEN_SOURCE == "generated":
+    print(f"[tts-docker] generated access token: {ACCESS_TOKEN}", flush=True)
 
 
 def _token(authorization: Optional[str], x_api_key: Optional[str]) -> str:
@@ -80,12 +89,14 @@ def verify_admin(
     x_admin_secret: Optional[str] = Header(default=None),
     tts_admin_secret: Optional[str] = Cookie(default=None),
 ) -> str:
-    if not ADMIN_SECRET:
-        raise APIError(503, "ADMIN_SECRET is not set", code="service_unavailable")
     token = _token(authorization, x_admin_secret) or (tts_admin_secret or "").strip()
-    if not token or not secrets.compare_digest(token, ADMIN_SECRET):
-        raise APIError(401, "Invalid admin secret", type_="authentication_error", code="invalid_admin_secret")
-    return token
+    if not token:
+        raise APIError(401, "Access token required", type_="authentication_error", code="invalid_access_token")
+    if secrets.compare_digest(token, ACCESS_TOKEN):
+        return token
+    if state.keys.verify_admin_key(token):
+        return token
+    raise APIError(401, "Invalid access token", type_="authentication_error", code="invalid_access_token")
 
 
 # ---------------------------------------------------------------- basics
@@ -450,6 +461,65 @@ async def admin_toggle_key(
 async def admin_delete_key(key_id: str, _: str = Depends(verify_admin)) -> Dict[str, Any]:
     state.keys.delete(key_id)
     return {"ok": True}
+
+
+# ------------------------------------------------------------- admin keys / logs
+
+@app.get("/admin/access-token")
+async def admin_access_token_info(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {
+        "source": ACCESS_TOKEN_SOURCE,
+        "hint": "…" + ACCESS_TOKEN[-4:] if len(ACCESS_TOKEN) > 4 else "…",
+        "file": str(data_dir() / "access_token"),
+    }
+
+
+@app.get("/admin/admin-keys")
+async def admin_list_admin_keys(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {"object": "list", "data": state.keys.list_admin()}
+
+
+@app.post("/admin/admin-keys")
+async def admin_create_admin_key(request: Request, _: str = Depends(verify_admin)) -> Dict[str, Any]:
+    body = await request.json()
+    try:
+        item = state.keys.create_admin(
+            name=str(body.get("name") or ""),
+            key=str(body.get("key") or ""),
+        )
+    except ValueError as exc:
+        raise APIError(400, str(exc), code="invalid_request") from exc
+    return {"ok": True, "created": item}
+
+
+@app.post("/admin/admin-keys/{key_id}/toggle")
+async def admin_toggle_admin_key(
+    key_id: str, request: Request, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    body = await request.json()
+    try:
+        state.keys.toggle_admin(key_id, bool(body.get("enabled", False)))
+    except ValueError as exc:
+        raise APIError(404, str(exc), code="key_not_found") from exc
+    return {"ok": True}
+
+
+@app.delete("/admin/admin-keys/{key_id}")
+async def admin_delete_admin_key(key_id: str, _: str = Depends(verify_admin)) -> Dict[str, Any]:
+    state.keys.delete_admin(key_id)
+    return {"ok": True}
+
+
+@app.get("/admin/logs")
+async def admin_logs(
+    lines: int = Query(default=200, ge=1, le=2000),
+    level: str = Query(default=""),
+    q: str = Query(default=""),
+    _: str = Depends(verify_admin),
+) -> Dict[str, Any]:
+    payload = read_log_tail(LOG_PATH, lines=lines, level=level, query=q)
+    payload["files"] = log_files(LOG_PATH)
+    return payload
 
 
 @app.post("/admin/reload")

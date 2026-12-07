@@ -26,8 +26,8 @@
       "common.voice": "音色", "common.format": "格式", "common.key": "密钥",
       "common.status": "状态", "common.uses": "使用次数", "common.error": "出错了",
       "common.requestFailed": "请求没有完成。", "common.needAdmin": "需要管理员密钥",
-      "common.needAdminSub": "用 ADMIN_SECRET 登录后管理供应商、组合和密钥。",
-      "common.openAdmin": "输入管理员密钥", "common.adminDefault": "默认是 change-me，建议在 .env 里改掉。",
+      "common.needAdminSub": "用 access token 登录后管理供应商、组合和密钥。",
+      "common.openAdmin": "输入管理员密钥", "common.adminDefault": "令牌来自 ACCESS_TOKEN 环境变量，或容器首次启动时 docker logs 里打印的 access token。",
       "th.provider": "供应商", "th.type": "类型", "th.locality": "位置", "th.key": "密钥",
       "th.model": "模型", "th.name": "名称", "th.status": "状态", "th.uses": "使用",
       "th.day": "日期", "th.requests": "请求", "th.ok": "成功", "th.chars": "字符",
@@ -45,9 +45,22 @@
       "confirm.delete": "删除 {name}？",
       "admin.title": "管理员", "admin.hint": "登录后写入 cookie，不保存在页面。",
       "panel.admin": "管理员", "panel.appearance": "外观",
-      "field.adminSecret": "ADMIN_SECRET", "field.theme": "主题", "field.language": "语言",
+      "field.adminSecret": "ACCESS_TOKEN", "field.theme": "主题", "field.language": "语言",
       "theme.system": "跟随系统", "theme.light": "浅色", "theme.dark": "深色",
       "lang.system": "跟随时区", "lang.zh": "简体中文", "lang.en": "English",
+      "nav.logs": "日志",
+      "logs.title": "日志", "logs.sub": "运行日志写入数据目录；docker logs 只保留启动信息与首次生成的 access token。",
+      "logs.level": "级别", "logs.search": "搜索", "logs.refresh": "刷新", "logs.follow": "自动刷新",
+      "logs.empty": "没有日志", "logs.all": "全部",
+      "adminKeys.title": "管理员 API Key", "adminKeys.sub": "与 access token 等价的长期令牌，用于远程调用管理 API。",
+      "adminKeys.create": "创建管理员 Key", "adminKeys.empty": "还没有管理员 Key",
+      "adminKeys.name": "名称", "adminKeys.custom": "自定义 Key（留空自动生成）",
+      "adminKeys.hint": "用 Authorization: Bearer <key> 调用 /admin/*；请妥善保存。",
+      "adminKeys.tokenSource": "access token 来源", "adminKeys.tokenFile": "令牌文件",
+      "adminKeys.sourceEnv": "环境变量 ACCESS_TOKEN", "adminKeys.sourceFile": "数据目录中的令牌文件",
+      "adminKeys.sourceGenerated": "首次启动自动生成（见 docker logs）",
+      "toast.adminKeyCreated": "管理员 Key 已创建",
+      "confirm.deleteAdminKey": "删除管理员 Key {name}？",
     },
     en: {
       "top.admin": "Admin", "top.adminOn": "Admin ✓", "top.reload": "Reload",
@@ -59,8 +72,8 @@
       "common.voice": "Voice", "common.format": "Format", "common.key": "Key",
       "common.status": "Status", "common.uses": "Uses", "common.error": "Error",
       "common.requestFailed": "The request did not complete.", "common.needAdmin": "Admin required",
-      "common.needAdminSub": "Log in with ADMIN_SECRET to manage providers, profiles and keys.",
-      "common.openAdmin": "Enter admin secret", "common.adminDefault": "Default is change-me; change it in .env.",
+      "common.needAdminSub": "Log in with the access token to manage providers, profiles and keys.",
+      "common.openAdmin": "Enter admin secret", "common.adminDefault": "The token comes from ACCESS_TOKEN, or from docker logs on the first container start.",
       "th.provider": "Provider", "th.type": "Type", "th.locality": "Locality", "th.key": "Key",
       "th.model": "Model", "th.name": "Name", "th.status": "Status", "th.uses": "Uses",
       "th.day": "Day", "th.requests": "Requests", "th.ok": "OK", "th.chars": "Chars",
@@ -78,9 +91,22 @@
       "confirm.delete": "Delete {name}?",
       "admin.title": "Admin", "admin.hint": "Stored in a cookie after login; not kept in the page.",
       "panel.admin": "Admin", "panel.appearance": "Appearance",
-      "field.adminSecret": "ADMIN_SECRET", "field.theme": "Theme", "field.language": "Language",
+      "field.adminSecret": "ACCESS_TOKEN", "field.theme": "Theme", "field.language": "Language",
       "theme.system": "System", "theme.light": "Light", "theme.dark": "Dark",
       "lang.system": "Auto (timezone)", "lang.zh": "简体中文", "lang.en": "English",
+      "nav.logs": "Logs",
+      "logs.title": "Logs", "logs.sub": "Logs go to the data directory; docker logs keeps only startup info and the first-run access token.",
+      "logs.level": "Level", "logs.search": "Search", "logs.refresh": "Refresh", "logs.follow": "Follow",
+      "logs.empty": "No log lines", "logs.all": "all",
+      "adminKeys.title": "Admin API Keys", "adminKeys.sub": "Long-lived tokens equivalent to the access token, for remote management calls.",
+      "adminKeys.create": "Create admin key", "adminKeys.empty": "No admin keys yet",
+      "adminKeys.name": "Name", "adminKeys.custom": "Custom key (blank to generate)",
+      "adminKeys.hint": "Call /admin/* with Authorization: Bearer <key>; keep it safe.",
+      "adminKeys.tokenSource": "Access token source", "adminKeys.tokenFile": "Token file",
+      "adminKeys.sourceEnv": "ACCESS_TOKEN environment", "adminKeys.sourceFile": "Token file in the data directory",
+      "adminKeys.sourceGenerated": "Generated on first start (see docker logs)",
+      "toast.adminKeyCreated": "Admin key created",
+      "confirm.deleteAdminKey": "Delete admin key {name}?",
     },
   };
 
@@ -175,6 +201,7 @@
     applyTheme();
   }
 
+  let followTimer = null;
   let toastTimer = null;
   function toast(message, isError = false) {
     const el = $("#toast");
@@ -332,6 +359,10 @@
   }
 
   function route() {
+    if (followTimer) {
+      clearInterval(followTimer);
+      followTimer = null;
+    }
     const raw = location.hash.replace(/^#\/?/, "");
     const name = raw.split("?")[0] || "overview";
     const page = cfg.routes[name] ? name : "overview";
@@ -342,6 +373,203 @@
     if ($("#pageTitle")) $("#pageTitle").textContent = t(cfg.titles[page] || page);
     if ($("#sidebar")) $("#sidebar").classList.remove("open");
     cfg.routes[page]();
+  }
+
+  function logsPage() {
+    return async function pageLogs() {
+      const filters = { level: "", q: "" };
+      setView(`
+        ${pageHead(t("logs.title"), t("logs.sub"))}
+        <div class="card pad">
+          <div class="filters">
+            <div class="field">
+              <label>${t("logs.level")}</label>
+              <select class="select" id="logLevel">
+                <option value="">${t("logs.all")}</option>
+                ${["DEBUG", "INFO", "WARNING", "ERROR"].map((level) => `<option value="${level}">${level}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>${t("logs.search")}</label>
+              <input class="input" id="logQuery" placeholder="...">
+            </div>
+            <div class="field">
+              <label>&nbsp;</label>
+              <button class="btn" id="logRefresh">${t("logs.refresh")}</button>
+            </div>
+            <div class="field">
+              <label>&nbsp;</label>
+              <label class="row" style="gap:6px"><input type="checkbox" id="logFollow"> ${t("logs.follow")}</label>
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px"><span class="muted mono" id="logMeta"></span></div>
+          <pre class="code logbox" id="logBox" style="margin-top:10px;min-height:240px;max-height:calc(100vh - 320px)">${t("common.loading")}</pre>
+        </div>`);
+
+      const refresh = async () => {
+        try {
+          const params = new URLSearchParams({ lines: "400" });
+          if (filters.level) params.set("level", filters.level);
+          if (filters.q) params.set("q", filters.q);
+          const data = await adminRequest(`/admin/logs?${params.toString()}`);
+          const box = $("#logBox");
+          if (!box) return;
+          box.textContent = (data.lines || []).join("\n") || t("logs.empty");
+          const meta = $("#logMeta");
+          if (meta) {
+            meta.textContent = `${data.path || ""} · ${Math.round((data.size || 0) / 1024)} KB`;
+          }
+          box.scrollTop = box.scrollHeight;
+        } catch (error) {
+          needAdminView(error);
+        }
+      };
+
+      $("#logRefresh").onclick = refresh;
+      $("#logLevel").onchange = () => {
+        filters.level = $("#logLevel").value;
+        refresh();
+      };
+      $("#logQuery").onchange = () => {
+        filters.q = $("#logQuery").value.trim();
+        refresh();
+      };
+      $("#logFollow").onchange = () => {
+        if (followTimer) {
+          clearInterval(followTimer);
+          followTimer = null;
+        }
+        if ($("#logFollow").checked) {
+          followTimer = setInterval(() => {
+            if (state.page === "logs") refresh();
+          }, 2500);
+        }
+      };
+      await refresh();
+    };
+  }
+
+  async function adminKeysPanel(options = {}) {
+    const onChanged = options.onChanged || null;
+    let keys = [];
+    let token = null;
+    try {
+      keys = (await adminRequest("/admin/admin-keys")).data || [];
+    } catch (error) {
+      if (error.needAdmin) throw error;
+    }
+    try {
+      token = await adminRequest("/admin/access-token");
+    } catch (error) {
+      token = null;
+    }
+    const sourceLabel = !token
+      ? "—"
+      : token.source === "env"
+        ? t("adminKeys.sourceEnv")
+        : token.source === "file"
+          ? t("adminKeys.sourceFile")
+          : t("adminKeys.sourceGenerated");
+    const rows = keys.map((key) => `
+      <tr data-akid="${esc(key.id)}">
+        <td class="mono">${esc(key.key)}</td>
+        <td>${esc(key.name || "—")}</td>
+        <td>${key.enabled ? `<span class="badge green">${t("status.enabled")}</span>` : `<span class="badge red">${t("status.disabled")}</span>`}</td>
+        <td>${key.usage_count || 0}</td>
+        <td>
+          <div class="row">
+            <button class="btn ghost sm" data-akact="copy">${t("common.copy")}</button>
+            <button class="btn ghost sm" data-akact="toggle">${key.enabled ? t("action.disable") : t("action.enable")}</button>
+            <button class="btn ghost sm" data-akact="delete">${t("common.delete")}</button>
+          </div>
+        </td>
+      </tr>`).join("");
+
+    const html = `
+      <section class="panel">
+        <div class="between">
+          <div>
+            <h3>${t("adminKeys.title")}</h3>
+            <p class="muted">${t("adminKeys.sub")}</p>
+          </div>
+          <button class="btn primary sm" id="addAdminKey">${t("adminKeys.create")}</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="chip">${t("adminKeys.tokenSource")}: ${esc(sourceLabel)}</span>
+          ${token && token.hint ? `<span class="chip mono">${esc(token.hint)}</span>` : ""}
+          ${token && token.file && token.source !== "env" ? `<span class="chip mono">${esc(token.file)}</span>` : ""}
+        </div>
+        <div style="margin-top:12px">
+          ${keys.length ? `
+            <table class="table">
+              <thead><tr><th>${t("common.key")}</th><th>${t("th.name")}</th><th>${t("th.status")}</th><th>${t("th.uses")}</th><th></th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>` : `<div class="empty">${t("adminKeys.empty")}</div>`}
+        </div>
+        <p class="muted" style="margin-top:10px">${t("adminKeys.hint")}</p>
+      </section>`;
+
+    const bind = (root) => {
+      const button = $("#addAdminKey", root || document);
+      if (button) {
+        button.onclick = () => {
+          openModal(t("adminKeys.create"), `
+            <div class="field">
+              <label>${t("adminKeys.name")}</label>
+              <input class="input" id="akName" placeholder="ci-bot">
+            </div>
+            <div class="field">
+              <label>${t("adminKeys.custom")}</label>
+              <input class="input" id="akValue" placeholder="sk-admin-...">
+            </div>`, async () => {
+            const created = await adminRequest("/admin/admin-keys", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: ($("#akName").value || "").trim(),
+                key: ($("#akValue").value || "").trim(),
+              }),
+            });
+            toast(`${t("toast.adminKeyCreated")}: ${created.created.key}`);
+            if (onChanged) onChanged();
+          });
+        };
+      }
+      $$("[data-akid]", root || document).forEach((row) => {
+        const id = row.dataset.akid;
+        const key = keys.find((entry) => entry.id === id);
+        $$("[data-akact]", row).forEach((control) => {
+          control.onclick = async () => {
+            const act = control.dataset.akact;
+            if (act === "copy") {
+              await navigator.clipboard.writeText(key.key);
+              toast(t("toast.copied"));
+            } else if (act === "toggle") {
+              try {
+                await adminRequest(`/admin/admin-keys/${encodeURIComponent(id)}/toggle`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ enabled: !key.enabled }),
+                });
+                if (onChanged) onChanged();
+              } catch (error) {
+                toast(error.message, true);
+              }
+            } else if (act === "delete") {
+              if (!confirm(tf("confirm.deleteAdminKey", { name: key.name || id }))) return;
+              try {
+                await adminRequest(`/admin/admin-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+                if (onChanged) onChanged();
+              } catch (error) {
+                toast(error.message, true);
+              }
+            }
+          };
+        });
+      });
+    };
+
+    return { html, bind };
   }
 
   function init(options) {
@@ -414,7 +642,7 @@
   window.VG = {
     $, $$, esc, state, init, t, tf, route,
     request, adminRequest, login, logout, openModal, closeModal, openAdminDialog,
-    setView, pageHead, stat, needAdminView, readFileDataURL,
+    setView, pageHead, stat, needAdminView, readFileDataURL, logsPage, adminKeysPanel,
     toast, applyLang, applyTheme, setLang, setTheme, currentLang,
     getLangSetting: () => readKey("lang", "system"),
     getThemeSetting: () => readKey("theme", "system"),

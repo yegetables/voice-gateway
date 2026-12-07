@@ -6,7 +6,7 @@
   const {
     $, $$, esc, state, t, tf, toast, request, adminRequest, login, logout,
     openModal, setView, pageHead, stat, needAdminView,
-    applyLang, route, setLang, setTheme,
+    logsPage, adminKeysPanel, applyLang, route, setLang, setTheme,
   } = window.VG;
 
   const STRINGS = {
@@ -98,7 +98,7 @@
       "toast.corpusSaved": "已保存", "toast.corpusReplaced": "已替换 {n} 条",
       "toast.corpusDeleted": "已删除", "empty.corpusFilter": "当前筛选没有记录",
       "corpus.id": "ID", "corpus.dur": "时长", "corpus.engine": "引擎",
-      "settings.title": "设置", "settings.sub": "管理员密钥、语言、主题与服务信息。",
+      "settings.title": "设置", "settings.sub": "访问令牌、管理员 Key、语言与主题。",
       "panel.service": "服务", "field.version": "版本", "field.base": "地址",
       "panel.endpoints": "接口", "action.reloadConfig": "重新加载配置",
     },
@@ -190,7 +190,7 @@
       "toast.corpusSaved": "Saved", "toast.corpusReplaced": "Replaced {n} items",
       "toast.corpusDeleted": "Deleted", "empty.corpusFilter": "No records for this filter",
       "corpus.id": "ID", "corpus.dur": "Duration", "corpus.engine": "Engine",
-      "settings.title": "Settings", "settings.sub": "Admin secret, language, theme and service info.",
+      "settings.title": "Settings", "settings.sub": "Access token, admin keys, language and theme.",
       "panel.service": "Service", "field.version": "Version", "field.base": "Base URL",
       "panel.endpoints": "Endpoints", "action.reloadConfig": "Reload config",
     },
@@ -199,7 +199,8 @@
   const TITLES = {
     overview: "nav.overview", transcribe: "nav.transcribe", providers: "nav.providers",
     routing: "nav.routing", models: "nav.modelsPage", gateway: "nav.gateway",
-    usage: "nav.usage", plugins: "nav.plugins", corpus: "nav.corpus", settings: "nav.settings",
+    usage: "nav.usage", logs: "nav.logs", plugins: "nav.plugins", corpus: "nav.corpus",
+    settings: "nav.settings",
   };
 
   state.apiKey = localStorage.getItem("vg_asr_api_key") || "";
@@ -1535,10 +1536,16 @@ print(result.text)</pre>
 
   // --------------------------------------------------------------- settings
 
-  function pageSettings() {
+  async function pageSettings() {
     stopPolling();
     const theme = window.VG.getThemeSetting();
     const lang = window.VG.getLangSetting();
+    let adminPanel;
+    try {
+      adminPanel = await adminKeysPanel({ onChanged: () => pageSettings() });
+    } catch (error) {
+      return needAdminView(error);
+    }
     setView(`
       ${pageHead(t("settings.title"), t("settings.sub"))}
       <section class="panel">
@@ -1554,6 +1561,7 @@ print(result.text)</pre>
         </div>
         <div class="row"><button class="btn primary" id="saveAdmin">${t("action.login")}</button></div>
       </section>
+      ${adminPanel.html}
       <section class="panel">
         <h3>${t("panel.appearance")}</h3>
         <div class="field">
@@ -1630,6 +1638,7 @@ POST /admin/providers/{id}/test</pre>
         toast(error.message, true);
       }
     };
+    adminPanel.bind($("#view"));
   }
 
   // ------------------------------------------------------------------ router
@@ -1642,6 +1651,7 @@ POST /admin/providers/{id}/test</pre>
     models: pageModels,
     gateway: pageGateway,
     usage: pageUsage,
+    logs: logsPage(),
     plugins: pagePlugins,
     corpus: pageCorpus,
     settings: pageSettings,

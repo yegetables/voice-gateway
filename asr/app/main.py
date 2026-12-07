@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import os
 import secrets
 import time
@@ -14,15 +15,18 @@ from fastapi import Cookie, Depends, FastAPI, File, Form, Header, HTTPException,
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import OnlineProviderConfig, config_store, get_admin_secret
+from app.config import OnlineProviderConfig, config_store
 from app.doubao_online import device_manager
 from app.errors import APIError, api_error_handler
 from app.offline_manager import OFFLINE_CATALOG, offline_manager
 from app.plugins.base import plugin_registry
 from app.plugins.corpus_studio import corpus_studio_plugin
 from app.scheduler import LAST_DEBUG, run_transcription_pipeline
+from voice_sdk.runtime import data_dir, log_files, read_log_tail, resolve_access_token, setup_logging
 
 STATIC_DIR = Path(__file__).parent / "static"
+ACCESS_TOKEN, ACCESS_TOKEN_SOURCE = resolve_access_token(prefix="sk-admin")
+LOG_PATH = setup_logging(service="asr")
 SHARED_WEB_DIR = Path(
     os.getenv("SHARED_WEB_DIR")
     or (Path(__file__).resolve().parents[2] / "shared" / "web")
@@ -33,6 +37,12 @@ app.add_exception_handler(APIError, api_error_handler)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 if SHARED_WEB_DIR.is_dir():
     app.mount("/shared", StaticFiles(directory=SHARED_WEB_DIR), name="shared")
+
+logging.getLogger("asr").info("asr-docker %s starting", app.version)
+print(f"[asr-docker] v{app.version} starting  data={data_dir()}  logs={LOG_PATH}", flush=True)
+print(f"[asr-docker] access token source: {ACCESS_TOKEN_SOURCE}", flush=True)
+if ACCESS_TOKEN_SOURCE == "generated":
+    print(f"[asr-docker] generated access token: {ACCESS_TOKEN}", flush=True)
 
 # Register built-in plugins
 plugin_registry.register(corpus_studio_plugin)
@@ -79,21 +89,24 @@ def verify_admin(
     x_admin_secret: Optional[str] = Header(default=None),
     asr_admin_secret: Optional[str] = Cookie(default=None),
 ) -> None:
-    expected = get_admin_secret()
-    if not expected:
-        raise APIError(
-            503,
-            "服务端未设置 ADMIN_SECRET 环境变量，拒绝访问控制台",
-            code="service_unavailable",
-        )
     provided = _extract_token(authorization, x_admin_secret) or (asr_admin_secret or "").strip()
-    if not provided or not secrets.compare_digest(provided, expected):
+    if not provided:
         raise APIError(
             401,
-            "控制台密钥无效或未提供",
+            "需要 access token 才能访问控制台",
             type_="authentication_error",
-            code="invalid_admin_secret",
+            code="invalid_access_token",
         )
+    if secrets.compare_digest(provided, ACCESS_TOKEN):
+        return
+    if config_store.verify_admin_key(provided):
+        return
+    raise APIError(
+        401,
+        "access token 无效",
+        type_="authentication_error",
+        code="invalid_access_token",
+    )
 
 
 def verify_openai_key(
@@ -342,8 +355,19 @@ def _full_state() -> Dict[str, Any]:
         }
         for p in plugin_registry.all()
     ]
+    dump = cfg.model_dump()
+    dump.pop("admin_keys", None)
+    dump["api_keys"] = [
+        {**item, "key": ("…" + item["key"][-4:]) if item.get("key") else ""}
+        for item in dump.get("api_keys", [])
+    ]
+    if isinstance(dump.get("polish"), dict) and dump["polish"].get("api_key"):
+        dump["polish"]["api_key"] = "…" + dump["polish"]["api_key"][-4:]
+    for provider in dump.get("online_providers", []):
+        if provider.get("api_key"):
+            provider["api_key"] = "…" + provider["api_key"][-4:]
     return {
-        "config": cfg.model_dump(),
+        "config": dump,
         "offline_status": offline_manager.status_all(
             cfg.offline,
             primary_ref=cfg.routing.primary_model,
@@ -600,6 +624,60 @@ async def admin_reload() -> Dict[str, Any]:
     config_store.reload()
     offline_manager.unload()
     return {"ok": True}
+
+
+@app.get("/admin/access-token", dependencies=[Depends(verify_admin)])
+async def admin_access_token_info() -> Dict[str, Any]:
+    return {
+        "source": ACCESS_TOKEN_SOURCE,
+        "hint": "…" + ACCESS_TOKEN[-4:] if len(ACCESS_TOKEN) > 4 else "…",
+        "file": str(data_dir() / "access_token"),
+    }
+
+
+@app.get("/admin/admin-keys", dependencies=[Depends(verify_admin)])
+async def admin_list_admin_keys() -> Dict[str, Any]:
+    return {"data": [k.model_dump() for k in config_store.get().admin_keys]}
+
+
+@app.post("/admin/admin-keys", dependencies=[Depends(verify_admin)])
+async def admin_create_admin_key(request: Request) -> Dict[str, Any]:
+    body = await request.json()
+    try:
+        item = config_store.create_admin_key(
+            name=str(body.get("name") or ""),
+            custom_key=str(body.get("key") or ""),
+        )
+    except ValueError as exc:
+        raise APIError(400, str(exc), code="invalid_request") from exc
+    return {"ok": True, "created": item.model_dump()}
+
+
+@app.post("/admin/admin-keys/{key_id}/toggle", dependencies=[Depends(verify_admin)])
+async def admin_toggle_admin_key(key_id: str, request: Request) -> Dict[str, Any]:
+    body = await request.json()
+    try:
+        config_store.toggle_admin_key(key_id, bool(body.get("enabled", False)))
+    except ValueError as exc:
+        raise APIError(404, str(exc), code="key_not_found") from exc
+    return {"ok": True}
+
+
+@app.delete("/admin/admin-keys/{key_id}", dependencies=[Depends(verify_admin)])
+async def admin_delete_admin_key(key_id: str) -> Dict[str, Any]:
+    config_store.delete_admin_key(key_id)
+    return {"ok": True}
+
+
+@app.get("/admin/logs", dependencies=[Depends(verify_admin)])
+async def admin_logs(
+    lines: int = 200,
+    level: str = "",
+    q: str = "",
+) -> Dict[str, Any]:
+    payload = read_log_tail(LOG_PATH, lines=lines, level=level, query=q)
+    payload["files"] = log_files(LOG_PATH)
+    return payload
 
 
 @app.post("/admin/providers/{provider_id}/test", dependencies=[Depends(verify_admin)])

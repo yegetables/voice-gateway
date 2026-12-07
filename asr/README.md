@@ -5,17 +5,18 @@
 - **离线热备引擎**：SenseVoiceSmall INT8 + Silero VAD（`sherpa-onnx` 纯 CPU 推理，支持直接挂载已有模型或在网页一键下载）
 - **热备调度**：严格「一主一备」（主模型失败/超时自动切备用，备用可不设）；支持「离线备用同步预跑」开关，主模型超时时零等待直接输出离线结果
 - **豆包风格文字润色**：对接任意 OpenAI 兼容免费 LLM，去口头禅、口误改口修正、热词纠偏、补全标点
-- **权限分离**：`ADMIN_SECRET` 环境变量仅用于保护 Web 控制台；OpenAI 接口（`/v1/*`）密钥在 Web 控制台内自由创建、停用与删除
+- **权限分离**：`ACCESS_TOKEN` 保护 Web 控制台与管理 API（也可在设置页签发管理员 Key）；OpenAI 接口（`/v1/*`）密钥在 Web 控制台内自由创建、停用与删除
+- **安静日志**：运行日志写到 `data/logs/app.log`，`docker logs` 只保留启动状态和首次生成的 access token；页面「日志」与 `GET /admin/logs` 可查看
 
 ## 快速启动
 
 ```bash
 cp .env.example .env
-# 编辑 .env，至少修改 ADMIN_SECRET
+# 可选：编辑 .env 设置 ACCESS_TOKEN；不设置则首次启动生成并打印到 docker logs
 docker compose up -d --build
 ```
 
-启动后访问 `http://<你的服务器IP>:8000`，输入 `ADMIN_SECRET` 即可进入控制台（与 tts-docker 同一套 magpie 风格外壳）：
+启动后访问 `http://<你的服务器IP>:8000`，输入 access token（`ACCESS_TOKEN`，或首次启动日志里生成的那个）即可进入控制台（与 tts-docker 同一套 magpie 风格外壳）：
 
 - **概览**：在线供应商 / 本地引擎 / 当前路由 / 最近一次识别与耗时
 - **转写**：拖入文件或麦克风录音，选模型、语言、热词、时间戳粒度，结果可分段落与词级时间戳，导出 TXT / SRT / VTT / JSON

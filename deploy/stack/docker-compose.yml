@@ -14,7 +14,9 @@ services:
       - 1panel-network
     environment:
       TZ: Asia/Shanghai
-      ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
+      # optional: leave empty to generate one on first start (printed once to docker logs)
+      ACCESS_TOKEN: "${ACCESS_TOKEN:-}"
+      LOG_DIR: /data/logs
       PRIMARY_MODEL: "${ASR_PRIMARY_MODEL:-online:doubao-ime-free}"
       FALLBACK_MODEL: "${ASR_FALLBACK_MODEL:-offline:sensevoice-int8}"
       POLISH_ENABLED: "${POLISH_ENABLED:-false}"
@@ -37,7 +39,9 @@ services:
       - 1panel-network
     environment:
       TZ: Asia/Shanghai
-      ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
+      # optional: leave empty to generate one on first start (printed once to docker logs)
+      ACCESS_TOKEN: "${ACCESS_TOKEN:-}"
+      LOG_DIR: /data/logs
       API_KEY: "${API_KEY:-}"
       PROVIDER_API_KEY_MAP: "${PROVIDER_API_KEY_MAP:-}"
       DATA_DIR: /data

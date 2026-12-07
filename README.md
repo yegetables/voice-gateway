@@ -36,11 +36,14 @@ scripts/smoke.sh         两个服务的冒烟测试
 | Models | `/v1/models` 里的 id 与能力 | 同上 |
 | Gateway | API Key 增删改查与调用示例 | 同上 |
 | Usage | Key 累计计数与最近一次识别 | 7 天请求 / 字符 / 音频 |
+| Logs | 运行日志（级别/搜索/自动刷新） | 同左 |
 | Plugins | 插件启停（语料工作台） | 适配器预设 |
 | Corpus | 语料校对与导出（ASR 独有） | — |
 
 - 语言默认取时区（`Asia/Shanghai` → 简体中文），可在设置页或顶栏切换，结果存入 `localStorage`。
-- 管理员密钥只走 `HttpOnly` cookie（`asr_admin_secret` / `tts_admin_secret`），页面不保存明文；`/admin/auth/check` 用于刷新后恢复登录态。
+- 访问令牌来自 `ACCESS_TOKEN`，不填则容器首次启动生成并只在那次 `docker logs` 里打印；登录后只走 `HttpOnly` cookie（`asr_admin_secret` / `tts_admin_secret`），页面不保存明文。
+- 设置页可签发管理员 API Key（`sk-admin-...`），用 `Authorization: Bearer <key>` 远程调用 `/admin/*`；`GET /admin/logs` 提供日志检索。
+- 运行日志写数据目录 `logs/app.log`（5 MB × 3），`docker logs` 只有启动状态。
 - 前端零构建：`shared/web/app.css` + `shared/web/shell.js` 是共用外壳，各服务的 `static/` 只放自己的页面与字符串表。
 
 ## 部署

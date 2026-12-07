@@ -131,12 +131,23 @@ class ApiKeyItem(BaseModel):
     usage_count: int = 0
 
 
+class AdminKeyItem(BaseModel):
+    id: str
+    name: str
+    key: str
+    enabled: bool = True
+    created_at: int = Field(default_factory=lambda: int(time.time()))
+    last_used_at: int = 0
+    usage_count: int = 0
+
+
 class AppConfig(BaseModel):
     routing: RoutingConfig = Field(default_factory=RoutingConfig)
     online_providers: List[OnlineProviderConfig] = Field(default_factory=_default_online_providers)
     offline: OfflineASRConfig = Field(default_factory=OfflineASRConfig)
     polish: PolishConfig = Field(default_factory=PolishConfig)
     api_keys: List[ApiKeyItem] = Field(default_factory=list)
+    admin_keys: List[AdminKeyItem] = Field(default_factory=list)
     plugins: Dict[str, bool] = Field(default_factory=lambda: {"corpus_studio": True})
 
     def is_model_enabled(self, ref: str) -> bool:
@@ -362,6 +373,54 @@ class ConfigStore:
         self._save(cfg)
         self._cfg = cfg
         return cfg
+
+    def create_admin_key(self, name: str = "", custom_key: str = "") -> AdminKeyItem:
+        cfg = self._cfg.model_copy(deep=True)
+        key_val = custom_key.strip() or f"sk-admin-{secrets.token_urlsafe(24)}"
+        if any(secrets.compare_digest(k.key, key_val) for k in cfg.admin_keys):
+            raise ValueError("该管理员密钥已存在，请换一个")
+        item = AdminKeyItem(
+            id=f"adm-{secrets.token_hex(4)}",
+            name=name.strip() or f"Admin-{len(cfg.admin_keys) + 1}",
+            key=key_val,
+            enabled=True,
+        )
+        cfg.admin_keys.append(item)
+        self._save(cfg)
+        self._cfg = cfg
+        return item
+
+    def toggle_admin_key(self, key_id: str, enabled: bool) -> AppConfig:
+        cfg = self._cfg.model_copy(deep=True)
+        found = False
+        for k in cfg.admin_keys:
+            if k.id == key_id:
+                k.enabled = enabled
+                found = True
+                break
+        if not found:
+            raise ValueError(f"管理员密钥不存在: {key_id}")
+        self._save(cfg)
+        self._cfg = cfg
+        return cfg
+
+    def delete_admin_key(self, key_id: str) -> AppConfig:
+        cfg = self._cfg.model_copy(deep=True)
+        cfg.admin_keys = [k for k in cfg.admin_keys if k.id != key_id]
+        self._save(cfg)
+        self._cfg = cfg
+        return cfg
+
+    def verify_admin_key(self, provided: str) -> bool:
+        if not provided:
+            return False
+        for k in self._cfg.admin_keys:
+            if k.enabled and secrets.compare_digest(k.key, provided):
+                k.last_used_at = int(time.time())
+                k.usage_count += 1
+                self._save(self._cfg)
+                return True
+        return False
 
     def verify_and_touch_api_key(self, provided: str) -> bool:
         if not provided:
