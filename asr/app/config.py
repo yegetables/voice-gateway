@@ -212,6 +212,10 @@ class ConfigStore:
     def get(self) -> AppConfig:
         return self._cfg
 
+    def reload(self) -> AppConfig:
+        self._cfg = self._load()
+        return self._cfg
+
     def update(self, patch: dict[str, Any]) -> AppConfig:
         merged = self._cfg.model_dump()
         for key, val in patch.items():

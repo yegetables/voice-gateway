@@ -1,9 +1,13 @@
 (() => {
   "use strict";
 
-  const $ = (sel, root = document) => root.querySelector(sel);
-  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const view = $("#view");
+  // chrome lives in /shared/shell.js: theme, language, admin cookie, toast,
+  // modal, router, page-head / stats. This file only ships TTS pages.
+  const {
+    $, $$, esc, state, t, tf, toast, request, adminRequest, login, logout,
+    openModal, setView, pageHead, stat, needAdminView, readFileDataURL,
+    applyLang, applyTheme, route, setLang, setTheme,
+  } = window.VG;
 
   const STRINGS = {
     zh: {
@@ -210,216 +214,8 @@
     usage: "nav.usage", plugins: "nav.plugins", settings: "nav.settings",
   };
 
-  const state = {
-    page: "overview",
-    admin: sessionStorage.getItem("tts_admin") === "1",
-    apiKey: localStorage.getItem("tts_api_key") || "",
-    providers: [],
-    profiles: [],
-    models: [],
-    modelVoices: {},
-    registered: [],
-  };
+  state.apiKey = localStorage.getItem("vg_api_key") || "";
 
-  const esc = (value) =>
-    String(value ?? "").replace(/[&<>"']/g, (ch) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    }[ch]));
-
-  function detectLang() {
-    const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || "").toLowerCase();
-    const zhZones = [
-      "asia/shanghai", "asia/chongqing", "asia/harbin", "asia/urumqi",
-      "asia/kashgar", "asia/beijing", "asia/taipei", "asia/hong_kong", "asia/macau",
-    ];
-    if (zhZones.includes(tz)) return "zh";
-    const nav = (navigator.language || "").toLowerCase();
-    return nav.startsWith("zh") ? "zh" : "en";
-  }
-
-  function currentLang() {
-    const setting = localStorage.getItem("tts_lang") || "system";
-    return setting === "system" ? detectLang() : setting;
-  }
-
-  function t(key) {
-    const lang = currentLang();
-    return (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.zh[key] || key;
-  }
-
-  function tf(key, vars) {
-    let text = t(key);
-    Object.entries(vars || {}).forEach(([k, v]) => {
-      text = text.split(`{${k}}`).join(String(v));
-    });
-    return text;
-  }
-
-  function applyLang() {
-    const lang = currentLang();
-    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-    document.title = t("brand");
-    $$("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
-    $("#modalCancel").textContent = t("common.cancel");
-    $("#modalSave").textContent = t("common.save");
-    $("#reloadBtn").textContent = t("top.reload");
-    updateAdminBtn();
-    updateLangBtn();
-  }
-
-  function updateLangBtn() {
-    const lang = currentLang();
-    $("#langBtn").textContent = lang === "zh" ? "中" : "EN";
-    $("#langBtn").title = lang === "zh" ? "Switch to English" : "切换到中文";
-  }
-
-  let toastTimer = null;
-  function toast(message, isError = false) {
-    const el = $("#toast");
-    el.textContent = message;
-    el.className = "show" + (isError ? " err" : "");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.className = ""; }, 3000);
-  }
-
-  async function request(path, opts = {}) {
-    const res = await fetch(path, opts);
-    const text = await res.text();
-    let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-    if (!res.ok) {
-      const message = (data && data.error && data.error.message) || (data && data.detail) || res.statusText;
-      const err = new Error(message);
-      err.status = res.status;
-      throw err;
-    }
-    return data;
-  }
-
-  async function adminRequest(path, opts = {}) {
-    try {
-      const data = await request(path, opts);
-      if (!state.admin) {
-        state.admin = true;
-        sessionStorage.setItem("tts_admin", "1");
-        updateAdminBtn();
-      }
-      return data;
-    } catch (error) {
-      if (error.status === 401 || error.status === 503) {
-        state.admin = false;
-        sessionStorage.removeItem("tts_admin");
-        updateAdminBtn();
-        error.needAdmin = true;
-      }
-      throw error;
-    }
-  }
-
-  async function login(secret) {
-    if (!secret) throw new Error(t("error.adminRequired"));
-    const res = await fetch("/admin/auth/verify", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${secret}` },
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error((data.error && data.error.message) || t("error.adminInvalid"));
-    }
-    state.admin = true;
-    sessionStorage.setItem("tts_admin", "1");
-    updateAdminBtn();
-  }
-
-  async function logout() {
-    try { await fetch("/admin/auth/logout", { method: "POST" }); } catch { /* ignore */ }
-    state.admin = false;
-    sessionStorage.removeItem("tts_admin");
-    updateAdminBtn();
-  }
-
-  function setView(html) {
-    let inner = view.querySelector(".view-inner");
-    if (!inner) {
-      view.innerHTML = '<div class="view-inner"></div>';
-      inner = view.querySelector(".view-inner");
-    }
-    inner.innerHTML = html;
-  }
-
-  const pageHead = (title, sub, actions = "") => `
-    <div class="page-head">
-      <div><h2>${esc(title)}</h2><p>${esc(sub)}</p></div>
-      <div class="row">${actions}</div>
-    </div>`;
-
-  const stat = (label, value, sub = "") => `
-    <div class="card stat">
-      <div class="k">${esc(label)}</div>
-      <div class="v">${esc(value)}</div>
-      <div class="s">${esc(sub)}</div>
-    </div>`;
-
-  function needAdminView(error) {
-    if (error.needAdmin || error.status === 401) {
-      setView(`
-        ${pageHead(t("common.needAdmin"), t("common.needAdminSub"))}
-        <div class="card pad">
-          <p class="muted">${t("common.adminDefault")}</p>
-          <div class="row" style="margin-top:12px">
-            <button class="btn primary" id="openAdmin2">${t("common.openAdmin")}</button>
-          </div>
-        </div>`);
-      $("#openAdmin2").onclick = openAdminDialog;
-      return;
-    }
-    setView(`
-      ${pageHead(t("common.error"), t("common.requestFailed"))}
-      <div class="empty">${esc(error.message)}</div>`);
-  }
-
-  function applyTheme() {
-    const theme = localStorage.getItem("tts_theme") || "system";
-    if (theme === "system") document.documentElement.removeAttribute("data-theme");
-    else document.documentElement.dataset.theme = theme;
-  }
-
-  function updateAdminBtn() {
-    $("#adminBtn").textContent = state.admin ? t("top.adminOn") : t("top.admin");
-  }
-
-  let modalSaveHandler = null;
-  function openModal(title, body, onSave) {
-    $("#modalTitle").textContent = title;
-    $("#modalBody").innerHTML = body;
-    modalSaveHandler = onSave;
-    $("#modal").showModal();
-  }
-
-  function openAdminDialog() {
-    openModal(
-      t("admin.title"),
-      `<div class="field">
-         <label>${t("field.adminSecret")}</label>
-         <input class="input" id="adminInput" type="text" placeholder="change-me">
-         <span class="hint">${t("admin.hint")}</span>
-       </div>`,
-      async () => {
-        await login(($("#adminInput").value || "").trim());
-        toast(t("toast.loggedIn"));
-        route();
-      }
-    );
-  }
-
-  function readFileDataURL(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error || new Error("read failed"));
-      reader.readAsDataURL(file);
-    });
-  }
 
   // ---------------------------------------------------------------- overview
 
@@ -561,7 +357,7 @@
 
     $("#pgKey").addEventListener("input", () => {
       state.apiKey = $("#pgKey").value.trim();
-      localStorage.setItem("tts_api_key", state.apiKey);
+      localStorage.setItem("vg_api_key", state.apiKey);
     });
     $("#pgModel").addEventListener("change", refreshPlaygroundVoices);
     $("#pgGo").addEventListener("click", async () => {
@@ -635,7 +431,7 @@
   function providerCard(provider) {
     return `
       <div class="card" data-id="${esc(provider.id)}">
-        <div class="between">
+        <div class="card-head">
           <div class="row">
             <span class="dot ${provider.enabled ? "on" : "off"}"></span>
             <strong class="mono">${esc(provider.id)}</strong>
@@ -830,7 +626,7 @@
       </div>`).join("");
     return `
       <div class="card" data-pid="${esc(profile.id)}">
-        <div class="between">
+        <div class="card-head">
           <strong class="mono">${esc(profile.id)}</strong>
           <div class="row">
             <button class="btn ghost sm" data-pact="test">${t("common.test")}</button>
@@ -1230,8 +1026,8 @@ Content-Type: application/json
   // --------------------------------------------------------------- settings
 
   function pageSettings() {
-    const theme = localStorage.getItem("tts_theme") || "system";
-    const lang = localStorage.getItem("tts_lang") || "system";
+    const theme = VG.getThemeSetting();
+    const lang = VG.getLangSetting();
     setView(`
       ${pageHead(t("settings.title"), t("settings.sub"))}
       <section class="panel">
@@ -1294,13 +1090,11 @@ GET  /admin/overview</pre>
       };
     }
     $("#setLang").onchange = () => {
-      localStorage.setItem("tts_lang", $("#setLang").value);
-      applyLang();
+      setLang($("#setLang").value);
       route();
     };
     $("#setTheme").onchange = () => {
-      localStorage.setItem("tts_theme", $("#setTheme").value);
-      applyTheme();
+      setTheme($("#setTheme").value);
     };
     $("#doReload").onclick = async () => {
       try {
@@ -1327,74 +1121,12 @@ GET  /admin/overview</pre>
     settings: pageSettings,
   };
 
-  function route() {
-    const raw = location.hash.replace(/^#\/?/, "");
-    const name = raw.split("?")[0] || "overview";
-    const page = routes[name] ? name : "overview";
-    state.page = page;
-    $$(".nav a, .side-foot a").forEach((link) => {
-      link.classList.toggle("on", link.dataset.page === page);
-    });
-    $("#pageTitle").textContent = t(TITLES[page]);
-    $("#sidebar").classList.remove("open");
-    routes[page]();
-  }
-
-  // -------------------------------------------------------------------- init
-
-  $("#adminBtn").onclick = openAdminDialog;
-  $("#langBtn").onclick = () => {
-    const next = currentLang() === "zh" ? "en" : "zh";
-    localStorage.setItem("tts_lang", next);
-    applyLang();
-    route();
-    toast(next === "zh" ? t("lang.zh") : t("lang.en"));
-  };
-  $("#menuBtn").onclick = () => $("#sidebar").classList.toggle("open");
-  $("#themeBtn").onclick = () => {
-    const order = ["system", "dark", "light"];
-    const current = localStorage.getItem("tts_theme") || "system";
-    const next = order[(order.indexOf(current) + 1) % order.length];
-    localStorage.setItem("tts_theme", next);
-    applyTheme();
-    toast(`theme: ${next}`);
-  };
-  $("#reloadBtn").onclick = async () => {
-    try {
-      await adminRequest("/admin/reload", { method: "POST" });
-      toast(t("toast.reloaded"));
-      route();
-    } catch (error) {
-      toast(error.message, true);
-    }
-  };
-  $("#modalClose").onclick = () => $("#modal").close();
-  $("#modalCancel").onclick = () => $("#modal").close();
-  $("#modalSave").onclick = async () => {
-    if (!modalSaveHandler) return;
-    try {
-      await modalSaveHandler();
-      $("#modal").close();
-    } catch (error) {
-      toast(error.message || String(error), true);
-    }
-  };
-  window.addEventListener("hashchange", route);
-
-  applyTheme();
-  applyLang();
-  updateAdminBtn();
-  route();
-
-  fetch("/admin/auth/check")
-    .then((res) => {
-      const ok = res.ok;
-      if (ok === state.admin) return;
-      state.admin = ok;
-      if (ok) sessionStorage.setItem("tts_admin", "1");
-      else sessionStorage.removeItem("tts_admin");
-      updateAdminBtn();
-      route();
-    })
-    .catch(() => {});
+  window.VG.init({
+    service: "tts",
+    brand: "tts-docker",
+    strings: STRINGS,
+    titles: TITLES,
+    routes,
+    onReload: () => adminRequest("/admin/reload", { method: "POST" }),
+  });
 })();

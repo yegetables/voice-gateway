@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import os
 import secrets
 import time
+import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import OnlineProviderConfig, config_store, get_admin_secret
 from app.doubao_online import device_manager
@@ -19,9 +23,16 @@ from app.plugins.corpus_studio import corpus_studio_plugin
 from app.scheduler import LAST_DEBUG, run_transcription_pipeline
 
 STATIC_DIR = Path(__file__).parent / "static"
+SHARED_WEB_DIR = Path(
+    os.getenv("SHARED_WEB_DIR")
+    or (Path(__file__).resolve().parents[2] / "shared" / "web")
+)
 
-app = FastAPI(title="Multi-Model ASR & Corpus Studio", version="0.2.0")
+app = FastAPI(title="asr-docker", version="0.2.0")
 app.add_exception_handler(APIError, api_error_handler)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+if SHARED_WEB_DIR.is_dir():
+    app.mount("/shared", StaticFiles(directory=SHARED_WEB_DIR), name="shared")
 
 # Register built-in plugins
 plugin_registry.register(corpus_studio_plugin)
@@ -70,16 +81,29 @@ def verify_admin(
 ) -> None:
     expected = get_admin_secret()
     if not expected:
-        raise HTTPException(status_code=503, detail="服务端未设置 ADMIN_SECRET 环境变量，拒绝访问控制台")
+        raise APIError(
+            503,
+            "服务端未设置 ADMIN_SECRET 环境变量，拒绝访问控制台",
+            code="service_unavailable",
+        )
     provided = _extract_token(authorization, x_admin_secret) or (asr_admin_secret or "").strip()
     if not provided or not secrets.compare_digest(provided, expected):
-        raise HTTPException(status_code=401, detail="控制台密钥无效或未提供")
+        raise APIError(
+            401,
+            "控制台密钥无效或未提供",
+            type_="authentication_error",
+            code="invalid_admin_secret",
+        )
 
 
 def verify_openai_key(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None),
 ) -> None:
+    # Same rule as tts-docker: with no keys configured the gateway is open;
+    # once at least one key exists every call must present an enabled one.
+    if not config_store.get().api_keys:
+        return
     provided = _extract_token(authorization, x_api_key)
     if not provided or not config_store.verify_and_touch_api_key(provided):
         raise APIError(
@@ -104,8 +128,7 @@ async def health() -> Dict[str, Any]:
 
 # ---- OpenAI-compatible Endpoints (Protected by Web-managed OpenAI API Keys) ----
 
-@app.get("/v1/models", dependencies=[Depends(verify_openai_key)])
-async def list_models() -> Dict[str, Any]:
+def _models_payload() -> Dict[str, Any]:
     now = int(time.time())
     cfg = config_store.get()
     items: List[Dict[str, Any]] = [{**m, "created": now} for m in BASE_OPENAI_MODELS]
@@ -142,6 +165,11 @@ async def list_models() -> Dict[str, Any]:
                 }
             )
     return {"object": "list", "data": items}
+
+
+@app.get("/v1/models")
+async def list_models() -> Dict[str, Any]:
+    return _models_payload()
 
 
 def _subtitle_timestamp(seconds: float, comma: bool) -> str:
@@ -341,7 +369,7 @@ async def admin_verify(
             max_age=COOKIE_MAX_AGE,
             path="/",
             samesite="lax",
-            httponly=False,
+            httponly=True,
         )
     return {"ok": True}
 
@@ -352,9 +380,243 @@ async def admin_logout(response: Response) -> Dict[str, Any]:
     return {"ok": True}
 
 
+@app.get("/admin/auth/check")
+async def admin_check(_: None = Depends(verify_admin)) -> Dict[str, Any]:
+    return {"ok": True}
+
+
 @app.get("/admin/state", dependencies=[Depends(verify_admin)])
 async def admin_get_state() -> Dict[str, Any]:
     return _full_state()
+
+
+def _provider_items() -> List[Dict[str, Any]]:
+    cfg = config_store.get()
+    primary = cfg.routing.primary_model
+    fallback = cfg.routing.fallback_model
+    items: List[Dict[str, Any]] = []
+    for provider in cfg.online_providers:
+        ref = f"online:{provider.id}"
+        items.append(
+            {
+                "id": ref,
+                "name": provider.name,
+                "kind": "online",
+                "type": provider.type,
+                "enabled": provider.enabled,
+                "locality": "online",
+                "endpoint": provider.ws_url if provider.type == "doubao_ime" else provider.api_base,
+                "ws_url": provider.ws_url,
+                "api_base": provider.api_base,
+                "app_key": provider.app_key,
+                "frame_pace_ms": provider.frame_pace_ms,
+                "model": provider.model,
+                "language": provider.language,
+                "timeout_ms": provider.timeout_ms,
+                "has_key": bool(provider.api_key) or provider.type == "doubao_ime",
+                "is_primary": primary == ref,
+                "is_fallback": fallback == ref,
+            }
+        )
+    status = offline_manager.status_all(cfg.offline, primary_ref=primary, fallback_ref=fallback)
+    for model in status["models"]:
+        items.append(
+            {
+                "id": model["ref"],
+                "name": model["name"],
+                "kind": "offline",
+                "type": model["kind"],
+                "enabled": model["enabled"],
+                "locality": "local",
+                "endpoint": model["dir"],
+                "model": model["id"],
+                "language": cfg.offline.language,
+                "size_hint": model["size_hint"],
+                "description": model["description"],
+                "ready": model["ready"],
+                "loaded": model["loaded"],
+                "disk_mb": model["disk_mb"],
+                "download": model["download"],
+                "is_primary": model["is_primary"],
+                "is_fallback": model["is_fallback"],
+            }
+        )
+    return items
+
+
+def _silence_wav(seconds: float = 1.0, rate: int = 16000) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(rate)
+        writer.writeframes(b"\x00\x00" * int(rate * seconds))
+    return buffer.getvalue()
+
+
+async def _run_test(model_ref: str) -> Dict[str, Any]:
+    cfg = config_store.get()
+    started = time.perf_counter()
+    try:
+        result = await run_transcription_pipeline(
+            audio_bytes=_silence_wav(1.0),
+            model_name=model_ref,
+            prompt="",
+            cfg=cfg,
+            hotwords="",
+        )
+    except Exception as exc:  # provider errors are reported, not raised
+        return {"ok": False, "error": str(exc), "latency_ms": round((time.perf_counter() - started) * 1000)}
+    text = result.get("text") or ""
+    return {
+        "ok": True,
+        "latency_ms": round((time.perf_counter() - started) * 1000),
+        "engine": result.get("engine"),
+        "chars": len(text),
+        "text": text[:60],
+        "used_fallback": bool(result.get("used_fallback")),
+    }
+
+
+@app.get("/admin/overview", dependencies=[Depends(verify_admin)])
+async def admin_overview() -> Dict[str, Any]:
+    cfg = config_store.get()
+    status = offline_manager.status_all(
+        cfg.offline,
+        primary_ref=cfg.routing.primary_model,
+        fallback_ref=cfg.routing.fallback_model,
+    )
+    models = status["models"]
+    plugins = plugin_registry.all()
+    enabled_plugins = [
+        p for p in plugins if cfg.plugins.get(p.manifest.id, p.manifest.default_enabled)
+    ]
+    return {
+        "version": app.version,
+        "routing": cfg.routing.model_dump(),
+        "online": {
+            "total": len(cfg.online_providers),
+            "enabled": sum(1 for p in cfg.online_providers if p.enabled),
+        },
+        "offline": {
+            "total": len(models),
+            "enabled": sum(1 for m in models if m["enabled"]),
+            "ready": sum(1 for m in models if m["ready"]),
+            "loaded": status["loaded_model_id"],
+            "vad_ready": status["vad_ready"],
+        },
+        "keys": {
+            "total": len(cfg.api_keys),
+            "enabled": sum(1 for k in cfg.api_keys if k.enabled),
+            "calls": sum(k.usage_count for k in cfg.api_keys),
+        },
+        "plugins": {"total": len(plugins), "enabled": len(enabled_plugins)},
+        "polish": {
+            "enabled": cfg.polish.enabled,
+            "model": cfg.polish.model,
+            "has_key": bool(cfg.polish.api_key),
+        },
+        "last_debug": LAST_DEBUG or None,
+    }
+
+
+@app.get("/admin/providers", dependencies=[Depends(verify_admin)])
+async def admin_providers() -> Dict[str, Any]:
+    cfg = config_store.get()
+    return {
+        "data": _provider_items(),
+        "routing": cfg.routing.model_dump(),
+        "offline": {
+            "loaded_model_id": offline_manager._loaded_model_id,
+            "vad_ready": offline_manager.vad_path.exists(),
+        },
+    }
+
+
+@app.get("/admin/routing", dependencies=[Depends(verify_admin)])
+async def admin_get_routing() -> Dict[str, Any]:
+    cfg = config_store.get()
+    status = offline_manager.status_all(
+        cfg.offline,
+        primary_ref=cfg.routing.primary_model,
+        fallback_ref=cfg.routing.fallback_model,
+    )
+    available = [
+        {"value": f"online:{p.id}", "label": p.name, "kind": "online"}
+        for p in cfg.online_providers
+        if p.enabled
+    ]
+    available += [
+        {"value": m["ref"], "label": m["name"], "kind": "offline"}
+        for m in status["models"]
+        if m["enabled"]
+    ]
+    return {"data": cfg.routing.model_dump(), "available": available}
+
+
+@app.get("/admin/models", dependencies=[Depends(verify_admin)])
+async def admin_models() -> Dict[str, Any]:
+    return _models_payload()
+
+
+@app.get("/admin/api-keys", dependencies=[Depends(verify_admin)])
+async def admin_list_api_keys() -> Dict[str, Any]:
+    return {"data": [k.model_dump() for k in config_store.get().api_keys]}
+
+
+@app.get("/admin/usage", dependencies=[Depends(verify_admin)])
+async def admin_usage() -> Dict[str, Any]:
+    cfg = config_store.get()
+    keys = cfg.api_keys
+    enabled = [k for k in keys if k.enabled]
+    return {
+        "total": {
+            "keys": len(keys),
+            "enabled_keys": len(enabled),
+            "calls": sum(k.usage_count for k in keys),
+        },
+        "keys": [
+            {
+                "id": k.id,
+                "name": k.name,
+                "enabled": k.enabled,
+                "usage_count": k.usage_count,
+                "last_used_at": k.last_used_at,
+                "created_at": k.created_at,
+            }
+            for k in keys
+        ],
+        "last_debug": LAST_DEBUG or None,
+    }
+
+
+@app.get("/admin/plugins", dependencies=[Depends(verify_admin)])
+async def admin_plugins() -> Dict[str, Any]:
+    return {"data": _full_state()["plugins"]}
+
+
+@app.post("/admin/reload", dependencies=[Depends(verify_admin)])
+async def admin_reload() -> Dict[str, Any]:
+    config_store.reload()
+    offline_manager.unload()
+    return {"ok": True}
+
+
+@app.post("/admin/providers/{provider_id}/test", dependencies=[Depends(verify_admin)])
+async def admin_test_provider(provider_id: str) -> Dict[str, Any]:
+    raw = provider_id.strip()
+    if raw.startswith(("online:", "offline:")):
+        ref = raw
+    elif raw in OFFLINE_CATALOG:
+        ref = f"offline:{raw}"
+    else:
+        ref = f"online:{raw}"
+    return await _run_test(ref)
+
+
+@app.post("/admin/routing/test", dependencies=[Depends(verify_admin)])
+async def admin_test_routing() -> Dict[str, Any]:
+    return await _run_test("")
 
 
 @app.post("/admin/test/transcribe", dependencies=[Depends(verify_admin)])
@@ -440,6 +702,15 @@ async def admin_upsert_online_provider(request: Request) -> Dict[str, Any]:
         provider = OnlineProviderConfig.model_validate(body)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"参数无效: {e}")
+    # Blank secrets mean "keep what is stored" so the UI never has to hold them.
+    existing = next(
+        (p for p in config_store.get().online_providers if p.id == provider.id), None
+    )
+    if existing:
+        if not provider.api_key:
+            provider.api_key = existing.api_key
+        if not provider.app_key:
+            provider.app_key = existing.app_key
     config_store.upsert_online_provider(provider)
     return {"ok": True, **_full_state()}
 

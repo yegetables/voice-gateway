@@ -33,6 +33,7 @@ COPY shared/voice_sdk ./shared/voice_sdk
 RUN pip install --no-cache-dir ./shared/voice_sdk
 
 COPY asr/app ./app
+COPY shared/web /shared/web
 
 RUN mkdir -p /data /data/models /data/corpus
 

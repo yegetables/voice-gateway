@@ -15,12 +15,33 @@
 asr/                     ASR 服务（原 asr-docker）
 tts/                     TTS 服务（原 tts-docker）
 shared/voice_sdk/        共享适配器类型与错误
+shared/web/              两个服务共用的 Web 设计系统与外壳（app.css / shell.js）
 deploy/asr/              ASR compose（58715 + 1panel-network）
 deploy/tts/              TTS compose（58716 + 1panel-network）
 deploy/stack/            两个服务一起
 docs/                    协议与调研
 scripts/smoke.sh         两个服务的冒烟测试
 ```
+
+## Web 控制台
+
+两个镜像都自带同一套控制台，风格与 magpie 一致（侧栏 Work / Models / Insights / Extend，顶部管理登录、语言、主题、重载）：
+
+| 页面 | ASR | TTS |
+|---|---|---|
+| Overview | 在线供应商 / 本地引擎 / 路由 / 最近一次识别 | 供应商 / 组合 / 音色 / 7 天用量 |
+| Playground | 上传或录音转写，带分段、词级时间戳、字幕导出 | 试听合成 |
+| Providers | 在线通道与本地模型（下载 / 预加载 / 释放） | 合成引擎 |
+| Routing | 主模型 + 备用模型 + 回退超时 | 组合与主备成员 |
+| Models | `/v1/models` 里的 id 与能力 | 同上 |
+| Gateway | API Key 增删改查与调用示例 | 同上 |
+| Usage | Key 累计计数与最近一次识别 | 7 天请求 / 字符 / 音频 |
+| Plugins | 插件启停（语料工作台） | 适配器预设 |
+| Corpus | 语料校对与导出（ASR 独有） | — |
+
+- 语言默认取时区（`Asia/Shanghai` → 简体中文），可在设置页或顶栏切换，结果存入 `localStorage`。
+- 管理员密钥只走 `HttpOnly` cookie（`asr_admin_secret` / `tts_admin_secret`），页面不保存明文；`/admin/auth/check` 用于刷新后恢复登录态。
+- 前端零构建：`shared/web/app.css` + `shared/web/shell.js` 是共用外壳，各服务的 `static/` 只放自己的页面与字符串表。
 
 ## 部署
 

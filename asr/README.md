@@ -15,11 +15,18 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-启动后访问 `http://<你的服务器IP>:8000`，输入 `ADMIN_SECRET` 即可进入管理台：
-- 切换热备策略与超时阈值
-- 配置在线模型参数与润色 LLM
-- 一键下载或挂载离线 SenseVoiceSmall INT8 模型（也可以直接把本机 `sensevoice/models` 里的 `sensevoice-onnx/` 和 `silero/` 复制到 `./models/` 目录，免下载直接生效）
-- 网页直接录音或上传音频测试
+启动后访问 `http://<你的服务器IP>:8000`，输入 `ADMIN_SECRET` 即可进入控制台（与 tts-docker 同一套 magpie 风格外壳）：
+
+- **概览**：在线供应商 / 本地引擎 / 当前路由 / 最近一次识别与耗时
+- **转写**：拖入文件或麦克风录音，选模型、语言、热词、时间戳粒度，结果可分段落与词级时间戳，导出 TXT / SRT / VTT / JSON
+- **供应商**：在线通道（豆包 WS、OpenAI 兼容、Deepgram）增删改查与连通性测试；本地模型启用、下载（带进度）、预加载、释放
+- **路由**：主模型 + 备用模型 + 回退超时 + 离线并行预跑，可一键测试
+- **模型**：`/v1/models` 暴露的 id 与能力，group-stt/* 跟随当前路由
+- **网关**：API Key 增删改查与 curl / OpenAI SDK 示例
+- **用量**：Key 累计计数与最近一次识别
+- **插件 / 语料**：插件启停；语料工作台保留每次识别的原始音频与字幕，支持校对、批量替换、导出 SRT/VTT/TXT 与 GPT-SoVITS 语料包
+
+语言默认跟随浏览器时区（上海 → 简体中文），可在顶栏或设置页切换；`/v1/models` 公开，其余 `/v1/*` 在创建了 API Key 后需带 Key，未创建时匿名可用（与 tts-docker 一致）。
 
 ## OpenAI 客户端接入示例
 

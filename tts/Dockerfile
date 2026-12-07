@@ -33,6 +33,7 @@ RUN pip install --no-cache-dir ./shared/voice_sdk
 COPY tts/app ./app
 COPY tts/config ./config
 COPY tts/static ./static
+COPY shared/web /shared/web
 
 RUN mkdir -p /data/voices /data/tmp
 

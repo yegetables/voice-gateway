@@ -28,6 +28,10 @@ ADMIN_SECRET = os.getenv("ADMIN_SECRET", "").strip()
 ADMIN_COOKIE = "tts_admin_secret"
 ADMIN_COOKIE_MAX_AGE = 10 * 365 * 24 * 3600
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+SHARED_WEB_DIR = Path(
+    os.getenv("SHARED_WEB_DIR")
+    or (Path(__file__).resolve().parents[2] / "shared" / "web")
+)
 
 ALLOWED_FORMATS = {"mp3", "opus", "aac", "flac", "wav", "pcm"}
 SENTENCE_RE = re.compile(r"(?<=[。！？!?；;\n])\s*")
@@ -42,6 +46,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+if SHARED_WEB_DIR.is_dir():
+    app.mount("/shared", StaticFiles(directory=SHARED_WEB_DIR), name="shared")
 
 
 def _token(authorization: Optional[str], x_api_key: Optional[str]) -> str:
