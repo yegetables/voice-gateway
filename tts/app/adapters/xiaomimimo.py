@@ -32,6 +32,17 @@ MAX_CLONE_BYTES = 10 * 1024 * 1024
 
 class XiaomiMiMoAdapter(BaseAdapter):
     type = "xiaomimimo"
+    preset_voices = [
+        "mimo_default",
+        "冰糖",
+        "茉莉",
+        "苏打",
+        "白桦",
+        "Mia",
+        "Chloe",
+        "Milo",
+        "Dean",
+    ]
 
     def _build(self, req: SynthRequest) -> tuple[str, list[dict], dict]:
         voice = req.voice

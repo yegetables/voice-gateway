@@ -7,6 +7,7 @@ from app.audio import sine_wav
 
 class MockAdapter(BaseAdapter):
     type = "mock"
+    preset_voices: list[str] = []
 
     async def synthesize(self, req: SynthRequest) -> AudioResult:
         return AudioResult(

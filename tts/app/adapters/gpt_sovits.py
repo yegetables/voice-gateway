@@ -9,6 +9,7 @@ from app.errors import AdapterError
 
 class GptSovitsAdapter(BaseAdapter):
     type = "gpt_sovits"
+    preset_voices: list[str] = []
 
     def _ref_path(self, req: SynthRequest) -> str:
         if req.voice and req.voice.type == "clone" and req.voice.ref_audio_path:

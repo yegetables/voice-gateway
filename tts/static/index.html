@@ -40,8 +40,9 @@
       <select id="model"></select>
     </div>
     <div>
-      <label for="voice">Voice（可选，voice_id 或预设名）</label>
-      <input id="voice" placeholder="例如 v_ab12 / 冰糖 / en" />
+      <label for="voice">Voice（预设或自定义）</label>
+      <input id="voice" list="voice-presets" placeholder="选择预设，或输入 voice_id / 名称" />
+      <datalist id="voice-presets"></datalist>
     </div>
     <div>
       <label for="format">输出格式</label>
@@ -68,23 +69,65 @@ const log = (msg, cls) => {
   el.textContent = msg;
 };
 
+let MODEL_VOICES = {};
+let REGISTERED_VOICES = [];
+
+async function loadRegisteredVoices() {
+  try {
+    const r = await fetch("/v1/audio/voices");
+    const j = await r.json();
+    REGISTERED_VOICES = (j.data || []).map((v) => ({
+      value: v.id,
+      label: `${v.name} (${v.type})`,
+    }));
+  } catch {
+    REGISTERED_VOICES = [];
+  }
+}
+
+function refreshVoicePresets() {
+  const presets = MODEL_VOICES[$("model").value] || [];
+  const dl = $("voice-presets");
+  dl.innerHTML = "";
+  const seen = new Set();
+  const add = (value, label) => {
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    const opt = document.createElement("option");
+    opt.value = value;
+    if (label) opt.label = label;
+    dl.appendChild(opt);
+  };
+  presets.forEach((v) => add(v, ""));
+  REGISTERED_VOICES.forEach((v) => add(v.value, v.label));
+}
+
 async function loadModels() {
   try {
     const r = await fetch("/v1/models");
     const j = await r.json();
     const sel = $("model");
     sel.innerHTML = "";
+    MODEL_VOICES = {};
     (j.data || []).forEach((m) => {
+      MODEL_VOICES[m.id] = (m.x_capabilities && m.x_capabilities.voices) || [];
       const opt = document.createElement("option");
       opt.value = m.id;
       opt.textContent = m.id;
       sel.appendChild(opt);
     });
-    if (!sel.options.length) sel.innerHTML = "<option value='group-tts/auto'>group-tts/auto</option>";
+    if (!sel.options.length) {
+      sel.innerHTML = "<option value='group-tts/auto'>group-tts/auto</option>";
+      MODEL_VOICES["group-tts/auto"] = [];
+    }
+    await loadRegisteredVoices();
+    refreshVoicePresets();
   } catch (e) {
     log("加载模型失败: " + e, "err");
   }
 }
+
+$("model").addEventListener("change", refreshVoicePresets);
 
 $("go").addEventListener("click", async () => {
   const text = $("text").value.trim();

@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, Header, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 
+from app.adapters.registry import ADAPTER_TYPES
 from app.audio import convert, media_type, probe_duration
 from app.errors import APIError, api_error_handler
 from app.schemas import NativeTTSRequest, SpeechRequest, VoiceCreate
@@ -89,6 +90,23 @@ async def health() -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- models
 
+def _preset_voices(provider_type: str) -> list[str]:
+    adapter_cls = ADAPTER_TYPES.get(provider_type)
+    return list(getattr(adapter_cls, "preset_voices", []) or [])
+
+
+def _profile_voices(profile) -> list[str]:
+    voices: list[str] = []
+    for member in profile.members:
+        provider = state.cfg.provider(member.provider)
+        if not provider:
+            continue
+        for voice in _preset_voices(provider.type):
+            if voice not in voices:
+                voices.append(voice)
+    return voices
+
+
 def _model_entries() -> list[Dict[str, Any]]:
     created = int(time.time())
     data: list[Dict[str, Any]] = []
@@ -104,6 +122,7 @@ def _model_entries() -> list[Dict[str, Any]]:
                     "kind": "tts",
                     "stream": True,
                     "members": [m.provider for m in profile.members],
+                    "voices": _profile_voices(profile),
                 },
             }
         )
@@ -117,7 +136,11 @@ def _model_entries() -> list[Dict[str, Any]]:
                 "owned_by": "provider",
                 "created": created,
                 "kind": "tts",
-                "x_capabilities": {"locality": provider.locality, "type": provider.type},
+                "x_capabilities": {
+                    "locality": provider.locality,
+                    "type": provider.type,
+                    "voices": _preset_voices(provider.type),
+                },
             }
         )
         if provider.model:
@@ -128,7 +151,11 @@ def _model_entries() -> list[Dict[str, Any]]:
                     "owned_by": "provider",
                     "created": created,
                     "kind": "tts",
-                    "x_capabilities": {"locality": provider.locality, "type": provider.type},
+                    "x_capabilities": {
+                    "locality": provider.locality,
+                    "type": provider.type,
+                    "voices": _preset_voices(provider.type),
+                },
                 }
             )
     return data

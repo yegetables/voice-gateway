@@ -9,6 +9,7 @@ from app.errors import AdapterError
 
 class OpenAISpeechAdapter(BaseAdapter):
     type = "openai_speech"
+    preset_voices = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"]
 
     def _voice_name(self, req: SynthRequest) -> str:
         if req.voice and req.voice.name:

@@ -24,6 +24,7 @@ LANG_VOICES = {
 
 class EspeakAdapter(BaseAdapter):
     type = "espeak"
+    preset_voices = ["en", "cmn", "yue", "ja", "ko", "fr", "de", "es", "ru"]
 
     def _pick_voice(self, req: SynthRequest) -> str:
         if req.voice and req.voice.type == "preset" and req.voice.name:
