@@ -64,7 +64,7 @@
   }
 
   function adminHeaders() {
-    return state.admin ? { Authorization: Bearer <API Key>
+    return state.admin ? { Authorization: `Bearer ${state.admin}` } : {};
   }
 
   async function adminRequest(path, opts = {}) {
@@ -854,7 +854,7 @@
         <section class="panel">
           <h3>调用示例</h3>
           <pre class="code">POST /v1/audio/speech
-Authorization: Bearer &lt;key&gt;
+Authorization: Bearer <API Key>
 Content-Type: application/json
 
 {"model":"group-tts/auto","input":"你好","voice":"auto","response_format":"mp3"}</pre>

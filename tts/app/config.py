@@ -148,7 +148,7 @@ def load_config() -> AppConfig:
     if os.getenv("DEFAULT_PROFILE"):
         cfg.default_profile = os.getenv("DEFAULT_PROFILE", "").strip()
     if os.getenv("PROVIDER_API_KEY_MAP"):
-        # small convenience: "xiaomimimo=<key>,gpt-sovits=<key>" never logged
+        # small convenience: PROVIDER_API_KEY_MAP="xiaomimimo=<key>,gpt-sovits=<key>" never logged
         mapping = {}
         for pair in os.getenv("PROVIDER_API_KEY_MAP", "").split(","):
             if "=" in pair:
