@@ -12,9 +12,12 @@ from typing import Any, Dict, Optional
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
+from app.adapters.base import SynthRequest, VoiceRef
 from app.adapters.registry import ADAPTER_TYPES
 from app.audio import convert, media_type, probe_duration
+from app.config import AppConfig, save_config
 from app.errors import APIError, api_error_handler
 from app.schemas import NativeTTSRequest, SpeechRequest, VoiceCreate
 from app.state import state
@@ -35,6 +38,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def _token(authorization: Optional[str], x_api_key: Optional[str]) -> str:
@@ -420,3 +424,305 @@ async def admin_delete_key(key_id: str, _: str = Depends(verify_admin)) -> Dict[
 async def admin_reload(_: str = Depends(verify_admin)) -> Dict[str, Any]:
     state.reload()
     return {"ok": True, **state.snapshot()}
+
+
+# ---------------------------------------------------------------- admin CRUD
+
+def _provider_public(provider) -> Dict[str, Any]:
+    return {
+        "id": provider.id,
+        "type": provider.type,
+        "locality": provider.locality,
+        "enabled": provider.enabled,
+        "base_url": provider.base_url,
+        "model": provider.model,
+        "voice": provider.voice,
+        "command": provider.command,
+        "options": provider.options,
+        "has_key": bool(provider.api_key),
+        "key_hint": ("…" + provider.api_key[-4:]) if provider.api_key else "",
+        "voices": _preset_voices(provider.type),
+    }
+
+
+def _profile_public(profile) -> Dict[str, Any]:
+    return profile.model_dump()
+
+
+def _save_and_reload(raw: Dict[str, Any]) -> None:
+    cfg = AppConfig.model_validate(raw)
+    save_config(cfg)
+    state.reload()
+
+
+@app.get("/admin/overview")
+async def admin_overview(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {
+        "version": "0.1.0",
+        "default_profile": state.cfg.default_profile,
+        "providers": [_provider_public(p) for p in state.cfg.providers],
+        "profiles": [_profile_public(p) for p in state.cfg.profiles],
+        "voices": len(state.voices.list()),
+        "keys": state.keys.count(),
+        "stats": state.stats.summary(7),
+    }
+
+
+@app.get("/admin/providers")
+async def admin_list_providers(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {"object": "list", "data": [_provider_public(p) for p in state.cfg.providers]}
+
+
+@app.post("/admin/providers")
+async def admin_upsert_provider(
+    request: Request, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    body = await request.json()
+    pid = str(body.get("id") or "").strip()
+    if not pid:
+        raise APIError(400, "provider id is required", param="id", code="invalid_request")
+    ptype = str(body.get("type") or "").strip()
+    if ptype not in ADAPTER_TYPES:
+        raise APIError(400, f"unknown adapter type: {ptype}", param="type", code="invalid_request")
+
+    raw = state.cfg.model_dump()
+    providers = raw.get("providers", [])
+    existing = next((p for p in providers if p.get("id") == pid), {})
+    api_key = body.get("api_key")
+    if api_key in (None, ""):
+        api_key = existing.get("api_key", "")
+    new = {
+        "id": pid,
+        "type": ptype,
+        "locality": str(body.get("locality") or existing.get("locality") or "local"),
+        "enabled": bool(body.get("enabled", existing.get("enabled", True))),
+        "base_url": str(
+            body.get("base_url")
+            if body.get("base_url") is not None
+            else existing.get("base_url", "")
+        ),
+        "api_key": str(api_key),
+        "model": str(
+            body.get("model") if body.get("model") is not None else existing.get("model", "")
+        ),
+        "voice": str(
+            body.get("voice") if body.get("voice") is not None else existing.get("voice", "")
+        ),
+        "command": body.get("command", existing.get("command")),
+        "options": body.get("options", existing.get("options", {})),
+    }
+    if any(p.get("id") == pid for p in providers):
+        providers = [new if p.get("id") == pid else p for p in providers]
+    else:
+        providers.append(new)
+    raw["providers"] = providers
+    _save_and_reload(raw)
+    return {
+        "ok": True,
+        "provider": _provider_public(next(p for p in state.cfg.providers if p.id == pid)),
+    }
+
+
+@app.delete("/admin/providers/{provider_id}")
+async def admin_delete_provider(
+    provider_id: str, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    raw = state.cfg.model_dump()
+    providers = raw.get("providers", [])
+    kept = [p for p in providers if p.get("id") != provider_id]
+    if len(kept) == len(providers):
+        raise APIError(404, f"provider not found: {provider_id}", code="provider_not_found")
+    raw["providers"] = kept
+    _save_and_reload(raw)
+    return {"ok": True, "id": provider_id}
+
+
+@app.post("/admin/providers/{provider_id}/toggle")
+async def admin_toggle_provider(
+    provider_id: str, request: Request, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    body = await request.json()
+    raw = state.cfg.model_dump()
+    found = False
+    for provider in raw.get("providers", []):
+        if provider.get("id") == provider_id:
+            provider["enabled"] = bool(body.get("enabled", False))
+            found = True
+            break
+    if not found:
+        raise APIError(404, f"provider not found: {provider_id}", code="provider_not_found")
+    _save_and_reload(raw)
+    return {"ok": True}
+
+
+@app.post("/admin/providers/{provider_id}/test")
+async def admin_test_provider(
+    provider_id: str, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    adapter = state.registry.get(provider_id)
+    if adapter is None:
+        raise APIError(404, f"provider not enabled: {provider_id}", code="provider_not_found")
+    started = time.perf_counter()
+    try:
+        result = await adapter.synthesize(
+            SynthRequest(
+                text="测试",
+                voice=VoiceRef(name=adapter.provider.voice or "", type="preset"),
+                lang="zh",
+                speed=1.0,
+            )
+        )
+        return {
+            "ok": True,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            "bytes": len(result.data),
+            "format": result.format,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/admin/profiles")
+async def admin_list_profiles(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {"object": "list", "data": [_profile_public(p) for p in state.cfg.profiles]}
+
+
+@app.post("/admin/profiles")
+async def admin_upsert_profile(
+    request: Request, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    body = await request.json()
+    pid = str(body.get("id") or "").strip()
+    if not pid:
+        raise APIError(400, "profile id is required", param="id", code="invalid_request")
+    members = body.get("members") or []
+    if not isinstance(members, list) or not members:
+        raise APIError(
+            400, "members must be a non-empty list", param="members", code="invalid_request"
+        )
+    known = {p.id for p in state.cfg.providers}
+    clean_members = []
+    for member in members:
+        provider_id = str(member.get("provider") or "").strip()
+        if provider_id not in known:
+            raise APIError(
+                400, f"unknown provider: {provider_id}", param="members", code="invalid_request"
+            )
+        clean_members.append(
+            {
+                "provider": provider_id,
+                "model": str(member.get("model") or ""),
+                "role": str(member.get("role") or "primary"),
+            }
+        )
+
+    raw = state.cfg.model_dump()
+    profiles = raw.get("profiles", [])
+    new = {
+        "id": pid,
+        "kind": "tts",
+        "members": clean_members,
+        "voices": body.get("voices") or {},
+    }
+    if any(p.get("id") == pid for p in profiles):
+        profiles = [new if p.get("id") == pid else p for p in profiles]
+    else:
+        profiles.append(new)
+    raw["profiles"] = profiles
+    _save_and_reload(raw)
+    return {"ok": True, "profile": new}
+
+
+@app.delete("/admin/profiles")
+async def admin_delete_profile(
+    id: str = Query(...), _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    raw = state.cfg.model_dump()
+    profiles = raw.get("profiles", [])
+    kept = [p for p in profiles if p.get("id") != id]
+    if len(kept) == len(profiles):
+        raise APIError(404, f"profile not found: {id}", code="profile_not_found")
+    raw["profiles"] = kept
+    _save_and_reload(raw)
+    return {"ok": True, "id": id}
+
+
+@app.post("/admin/profiles/test")
+async def admin_test_profile(
+    id: str = Query(...), _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    if not state.cfg.profile(id):
+        raise APIError(404, f"profile not found: {id}", code="profile_not_found")
+    started = time.perf_counter()
+    try:
+        result = await state.router.synthesize(
+            text="测试",
+            model=id,
+            voice=None,
+            lang="zh",
+            speed=1.0,
+            extra={},
+            api_key="admin-test",
+        )
+        return {
+            "ok": True,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            "bytes": len(result.data),
+            "format": result.format,
+            "provider": result.provider,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/admin/voices")
+async def admin_list_voices(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {"object": "list", "data": state.voices.list()}
+
+
+@app.post("/admin/voices")
+async def admin_create_voice(
+    body: VoiceCreate, _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    try:
+        return state.voices.create(
+            name=body.name,
+            type=body.type,
+            ref_audio=body.ref_audio,
+            ref_text=body.ref_text or "",
+            lang=body.lang or "",
+            description=body.description or "",
+            provider=body.provider or "",
+            engine_params=body.engine_params,
+        )
+    except ValueError as exc:
+        raise APIError(400, str(exc), code="invalid_request") from exc
+
+
+@app.delete("/admin/voices/{voice_id}")
+async def admin_delete_voice(voice_id: str, _: str = Depends(verify_admin)) -> Dict[str, Any]:
+    if not state.voices.delete(voice_id):
+        raise APIError(404, f"voice not found: {voice_id}", code="voice_not_found")
+    return {"ok": True, "id": voice_id}
+
+
+@app.get("/admin/usage")
+async def admin_usage(
+    days: int = Query(default=7, ge=1, le=90), _: str = Depends(verify_admin)
+) -> Dict[str, Any]:
+    return state.stats.summary(days)
+
+
+@app.get("/admin/plugins")
+async def admin_plugins(_: str = Depends(verify_admin)) -> Dict[str, Any]:
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": adapter_id,
+                "class": adapter_cls.__name__,
+                "voices": list(getattr(adapter_cls, "preset_voices", []) or []),
+            }
+            for adapter_id, adapter_cls in ADAPTER_TYPES.items()
+        ],
+    }

@@ -19,6 +19,10 @@ VOICES_DIR = Path(os.getenv("VOICES_DIR", str(DATA_DIR / "voices")))
 TMP_DIR = Path(os.getenv("TMP_DIR", str(DATA_DIR / "tmp")))
 DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(DATA_DIR / "app.db")))
 
+# API keys supplied through the environment (PROVIDER_API_KEY_MAP). They are
+# re-applied on every load and are not written back to config.yaml.
+ENV_KEY_MAP: Dict[str, str] = {}
+
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "default_profile": "group-tts/auto",
@@ -144,14 +148,32 @@ def load_config() -> AppConfig:
     if os.getenv("DEFAULT_PROFILE"):
         cfg.default_profile = os.getenv("DEFAULT_PROFILE", "").strip()
     if os.getenv("PROVIDER_API_KEY_MAP"):
-        # small convenience: "xiaomimimo=sk-xxx,gpt-sovits=..." never logged
+        # small convenience: "xiaomimimo=<key>,gpt-sovits=<key>" never logged
         mapping = {}
         for pair in os.getenv("PROVIDER_API_KEY_MAP", "").split(","):
             if "=" in pair:
                 k, v = pair.split("=", 1)
                 mapping[k.strip()] = v.strip()
+        ENV_KEY_MAP.clear()
+        ENV_KEY_MAP.update(mapping)
         for provider in cfg.providers:
             if provider.id in mapping:
                 provider.api_key = mapping[provider.id]
 
     return cfg
+
+
+def save_config(cfg: AppConfig) -> None:
+    """Persist config.yaml without writing environment-supplied keys to disk."""
+    raw = cfg.model_dump()
+    for provider in raw.get("providers", []):
+        env_key = ENV_KEY_MAP.get(provider.get("id", ""))
+        if env_key and provider.get("api_key") == env_key:
+            provider["api_key"] = ""
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    tmp.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    tmp.replace(CONFIG_PATH)

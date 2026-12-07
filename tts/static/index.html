@@ -1,330 +1,92 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>tts-docker</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0f1115; color: #e6e6e6; }
-    main { max-width: 760px; margin: 0 auto; padding: 40px 20px 80px; }
-    h1 { font-size: 22px; margin: 0 0 4px; }
-    p.sub { margin: 0 0 28px; color: #8a8f98; }
-    label { display: block; margin: 16px 0 6px; font-size: 13px; color: #9aa0aa; }
-    textarea, input, select { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px;
-      border: 1px solid #2a2f3a; background: #161a21; color: #e6e6e6; font: inherit; }
-    textarea { min-height: 110px; resize: vertical; }
-    .row { display: flex; gap: 12px; }
-    .row > div { flex: 1; }
-    button { margin-top: 20px; padding: 11px 20px; border: 0; border-radius: 8px;
-      background: #6c8cff; color: #0b0d10; font-weight: 600; cursor: pointer; }
-    button:disabled { opacity: .5; cursor: default; }
-    audio { width: 100%; margin-top: 18px; }
-    pre { background: #161a21; border: 1px solid #2a2f3a; border-radius: 8px; padding: 12px;
-      overflow: auto; font-size: 12px; color: #9aa0aa; white-space: pre-wrap; }
-    .ok { color: #67d391; }
-    .err { color: #ff7b72; }
-    details.panel { margin-top: 28px; border: 1px solid #2a2f3a; border-radius: 8px; padding: 4px 16px 16px; background: #12151b; }
-    details.panel summary { cursor: pointer; color: #9aa0aa; font-size: 13px; padding: 12px 0; }
-    .key-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-    .key-row code { background: #0c0f14; padding: 4px 6px; border-radius: 5px; font-size: 12px; }
-    .key-row .name { color: #8a8f98; font-size: 12px; }
-    .key-row button { margin: 0; padding: 5px 10px; font-size: 12px; background: #2a3140; color: #e6e6e6; }
-    .key-row button.danger { background: #5a2328; color: #ffb3b3; }
-    .keys { font-size: 13px; color: #8a8f98; margin-top: 8px; }
-    .api-info { margin-top: 14px; }
-  </style>
+  <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<main>
-  <h1>tts-docker</h1>
-  <p class="sub">OpenAI 兼容的 TTS 网关 · 插件式上游 · profile 组合</p>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◉</span>
+      <span>tts-docker</span>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-gl">Work</div>
+      <a href="#/overview" data-page="overview">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>
+        <span>Overview</span>
+      </a>
+      <a href="#/playground" data-page="playground">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13V7l5 3z"/><path d="M12 6v8M15 8v4M18 9v2"/></svg>
+        <span>Playground</span>
+      </a>
+      <div class="nav-gl">Models</div>
+      <a href="#/providers" data-page="providers">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="10" r="3"/><path d="M10 10h7M14 10v3M16.5 10v2"/></svg>
+        <span>Providers</span>
+      </a>
+      <a href="#/routing" data-page="routing">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h5l4-5h5M8 10l4 5h5M14.5 3l2.5 2-2.5 2M14.5 13l2.5 2-2.5 2"/></svg>
+        <span>Routing</span>
+      </a>
+      <a href="#/voices" data-page="voices">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8v4h3l4 3V5L7 8z"/><path d="M14 7.5a3.5 3.5 0 0 1 0 5"/></svg>
+        <span>Voices</span>
+      </a>
+      <a href="#/gateway" data-page="gateway">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/><path d="M6 6.5h.01M6 13.5h.01"/></svg>
+        <span>Gateway</span>
+      </a>
+      <div class="nav-gl">Insights</div>
+      <a href="#/usage" data-page="usage">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 15.5v-7M8 15.5v-11M12 15.5v-5M16 15.5V6.5"/></svg>
+        <span>Usage</span>
+      </a>
+      <div class="nav-gl">Extend</div>
+      <a href="#/plugins" data-page="plugins">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5h4v2.5a1.5 1.5 0 0 0 3 0V3.5h1.5v13H4v-4h2.5a1.5 1.5 0 0 0 0-3H4v-6z"/></svg>
+        <span>Plugins</span>
+      </a>
+    </nav>
+    <div class="side-foot">
+      <a href="#/settings" data-page="settings">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="2.5"/><path d="M10 3v2M10 15v2M3 10h2M15 10h2M5 5l1.5 1.5M13.5 13.5L15 15M15 5l-1.5 1.5M6.5 13.5L5 15"/></svg>
+        <span>Settings</span>
+      </a>
+    </div>
+  </aside>
 
-  <label for="text">文本</label>
-  <textarea id="text">你好，欢迎使用 tts-docker。这是一段测试语音。</textarea>
-
-  <div class="row">
-    <div>
-      <label for="model">Profile / 模型</label>
-      <select id="model"></select>
-    </div>
-    <div>
-      <label for="voice">Voice（预设或自定义）</label>
-      <input id="voice" list="voice-presets" placeholder="选择预设，或输入 voice_id / 名称" />
-      <datalist id="voice-presets"></datalist>
-    </div>
-    <div>
-      <label for="format">输出格式</label>
-      <select id="format">
-        <option value="mp3">mp3</option>
-        <option value="wav">wav</option>
-        <option value="opus">opus</option>
-        <option value="pcm">pcm</option>
-      </select>
-    </div>
+  <div class="main">
+    <header class="top">
+      <button class="icon-btn" id="menuBtn" aria-label="menu">☰</button>
+      <h1 id="pageTitle">Overview</h1>
+      <div class="top-actions">
+        <button class="btn ghost sm" id="adminBtn">Admin</button>
+        <button class="icon-btn" id="themeBtn" title="切换主题">◐</button>
+        <button class="btn ghost sm" id="reloadBtn">Reload</button>
+      </div>
+    </header>
+    <main class="view" id="view"><div class="view-inner"></div></main>
   </div>
+</div>
 
-  <button id="go">合成</button>
-  <audio id="player" controls hidden></audio>
-  <pre id="log" hidden></pre>
+<dialog id="modal">
+  <div class="modal-head">
+    <h3 id="modalTitle">Edit</h3>
+    <button class="icon-btn" id="modalClose" aria-label="close">✕</button>
+  </div>
+  <div class="modal-body" id="modalBody"></div>
+  <div class="modal-foot">
+    <button class="btn ghost" id="modalCancel">取消</button>
+    <button class="btn primary" id="modalSave">保存</button>
+  </div>
+</dialog>
 
-  <details class="panel">
-    <summary>API 与密钥管理</summary>
-
-    <div class="row">
-      <div>
-        <label for="apiKey">API Key（合成时使用）</label>
-        <input id="apiKey" placeholder="sk-tts-..." />
-      </div>
-      <div>
-        <label for="adminSecret">管理员密钥（ADMIN_SECRET）</label>
-        <input id="adminSecret" type="text" placeholder="change-me" />
-      </div>
-    </div>
-
-    <div class="row">
-      <div>
-        <label for="keyName">新 Key 名称</label>
-        <input id="keyName" placeholder="例如 my-app" />
-      </div>
-      <div style="align-self:end">
-        <button id="createKey">创建 API Key</button>
-        <button id="refreshKeys" style="background:#2a3140;color:#e6e6e6">刷新</button>
-      </div>
-    </div>
-
-    <div id="keyList" class="keys">填写管理员密钥后可管理 API Key。</div>
-    <pre id="apiInfo" class="api-info"></pre>
-  </details>
-</main>
-
-<script>
-const $ = (id) => document.getElementById(id);
-const STORAGE_KEY = "tts_api_key";
-const log = (msg, cls) => {
-  const el = $("log");
-  el.hidden = false;
-  el.className = cls || "";
-  el.textContent = msg;
-};
-
-let MODEL_VOICES = {};
-let REGISTERED_VOICES = [];
-const VOICE_LABELS = {
-  en: "en 英语",
-  cmn: "cmn 中文",
-  yue: "yue 粤语",
-  ja: "ja 日语",
-  ko: "ko 韩语",
-  fr: "fr 法语",
-  de: "de 德语",
-  es: "es 西班牙语",
-  ru: "ru 俄语",
-};
-
-$("apiKey").value = localStorage.getItem(STORAGE_KEY) || "";
-$("apiKey").addEventListener("input", () => {
-  localStorage.setItem(STORAGE_KEY, $("apiKey").value.trim());
-});
-
-function authHeaders() {
-  const key = $("apiKey").value.trim();
-  return key ? { Authorization: `Bearer ${key}` } : {};
-}
-
-function adminHeaders() {
-  const secret = $("adminSecret").value.trim();
-  return secret ? { Authorization: `Bearer ${secret}` } : {};
-}
-
-async function loadRegisteredVoices() {
-  try {
-    const r = await fetch("/v1/audio/voices", { headers: authHeaders() });
-    if (!r.ok) {
-      REGISTERED_VOICES = [];
-      return;
-    }
-    const j = await r.json();
-    REGISTERED_VOICES = (j.data || []).map((v) => ({
-      value: v.id,
-      label: `${v.name} (${v.type})`,
-    }));
-  } catch {
-    REGISTERED_VOICES = [];
-  }
-}
-
-function refreshVoicePresets() {
-  const presets = MODEL_VOICES[$("model").value] || [];
-  const dl = $("voice-presets");
-  dl.innerHTML = "";
-  const seen = new Set();
-  const add = (value, label) => {
-    if (!value || seen.has(value)) return;
-    seen.add(value);
-    const opt = document.createElement("option");
-    opt.value = value;
-    if (label) opt.label = label;
-    dl.appendChild(opt);
-  };
-  presets.forEach((v) => add(v, VOICE_LABELS[v] || ""));
-  REGISTERED_VOICES.forEach((v) => add(v.value, v.label));
-}
-
-async function loadModels() {
-  try {
-    const r = await fetch("/v1/models");
-    const j = await r.json();
-    const sel = $("model");
-    sel.innerHTML = "";
-    MODEL_VOICES = {};
-    (j.data || []).forEach((m) => {
-      MODEL_VOICES[m.id] = (m.x_capabilities && m.x_capabilities.voices) || [];
-      const opt = document.createElement("option");
-      opt.value = m.id;
-      opt.textContent = m.id;
-      sel.appendChild(opt);
-    });
-    if (!sel.options.length) {
-      sel.innerHTML = "<option value='group-tts/auto'>group-tts/auto</option>";
-      MODEL_VOICES["group-tts/auto"] = [];
-    }
-    await loadRegisteredVoices();
-    refreshVoicePresets();
-  } catch (e) {
-    log("加载模型失败: " + e, "err");
-  }
-}
-
-async function refreshKeys() {
-  const box = $("keyList");
-  box.textContent = "";
-  if (!adminHeaders().Authorization) {
-    box.textContent = "填写管理员密钥后可管理 API Key。";
-    return;
-  }
-  try {
-    const r = await fetch("/admin/api-keys", { headers: adminHeaders() });
-    if (!r.ok) {
-      box.textContent = "读取失败：管理员密钥无效？";
-      return;
-    }
-    const j = await r.json();
-    const list = j.data || [];
-    if (!list.length) {
-      box.textContent = "还没有 API Key。";
-      return;
-    }
-    for (const k of list) {
-      const row = document.createElement("div");
-      row.className = "key-row";
-      const code = document.createElement("code");
-      code.textContent = k.key;
-      const name = document.createElement("span");
-      name.className = "name";
-      name.textContent = k.name || "";
-      const copy = document.createElement("button");
-      copy.textContent = "复制";
-      copy.onclick = () => navigator.clipboard.writeText(k.key);
-      const toggle = document.createElement("button");
-      toggle.textContent = k.enabled ? "停用" : "启用";
-      toggle.onclick = () => adminAction(`/admin/api-keys/${k.id}/toggle`, "POST", { enabled: !k.enabled });
-      const del = document.createElement("button");
-      del.className = "danger";
-      del.textContent = "删除";
-      del.onclick = () => adminAction(`/admin/api-keys/${k.id}`, "DELETE");
-      row.append(code, name, copy, toggle, del);
-      box.appendChild(row);
-    }
-  } catch (e) {
-    box.textContent = "读取失败: " + e;
-  }
-}
-
-async function adminAction(path, method, body) {
-  const headers = { ...adminHeaders() };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!r.ok) {
-    const j = await r.json().catch(() => ({}));
-    log(JSON.stringify(j.error || j), "err");
-    return;
-  }
-  await refreshKeys();
-}
-
-$("refreshKeys").addEventListener("click", refreshKeys);
-$("createKey").addEventListener("click", async () => {
-  if (!adminHeaders().Authorization) return log("先填写管理员密钥", "err");
-  const r = await fetch("/admin/api-keys", {
-    method: "POST",
-    headers: { ...adminHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify({ name: $("keyName").value.trim() }),
-  });
-  if (!r.ok) {
-    const j = await r.json().catch(() => ({}));
-    return log(JSON.stringify(j.error || j), "err");
-  }
-  const j = await r.json();
-  if (j.created && j.created.key) {
-    $("apiKey").value = j.created.key;
-    localStorage.setItem(STORAGE_KEY, j.created.key);
-  }
-  $("keyName").value = "";
-  await refreshKeys();
-});
-
-$("apiInfo").textContent = `POST /v1/audio/speech
-Authorization: Bearer <你的 API Key>
-Content-Type: application/json
-
-{"model":"group-tts/auto","input":"你好","voice":"auto","response_format":"mp3"}
-
-GET /v1/models  （公开，可发现模型与预设音色）`;
-
-$("model").addEventListener("change", refreshVoicePresets);
-
-$("go").addEventListener("click", async () => {
-  const text = $("text").value.trim();
-  if (!text) return log("文本为空", "err");
-  $("go").disabled = true;
-  log("合成中…");
-  try {
-    const body = {
-      model: $("model").value,
-      input: text,
-      response_format: $("format").value,
-    };
-    if ($("voice").value.trim()) body.voice = $("voice").value.trim();
-    const t0 = performance.now();
-    const r = await fetch("/v1/audio/speech", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) {
-      const j = await r.json().catch(() => ({}));
-      throw new Error(JSON.stringify(j.error || j));
-    }
-    const blob = await r.blob();
-    const player = $("player");
-    player.hidden = false;
-    player.src = URL.createObjectURL(blob);
-    player.play();
-    log(`完成 · ${blob.size} bytes · ${Math.round(performance.now() - t0)} ms`, "ok");
-  } catch (e) {
-    log("失败: " + e.message, "err");
-  } finally {
-    $("go").disabled = false;
-  }
-});
-
-loadModels();
-refreshKeys();
-</script>
+<div id="toast"></div>
+<script src="/static/app.js"></script>
 </body>
 </html>
