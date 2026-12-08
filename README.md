@@ -20,7 +20,6 @@ deploy/asr/              ASR compose（58715 + 1panel-network）
 deploy/tts/              TTS compose（58716 + 1panel-network）
 deploy/stack/            两个服务一起
 docs/                    协议与调研
-archive/                 合并前的独立 tts-docker 快照（不参与构建）
 scripts/smoke.sh         两个服务的冒烟测试
 ```
 
