@@ -1,0 +1,47 @@
+# tts-docker default config.
+# Copied to /data/config.yaml on first start; edit that copy, then POST /admin/reload.
+default_profile: group-tts/auto
+
+providers:
+  - id: espeak
+    type: espeak
+    locality: local
+    enabled: true
+    voice: en
+
+  - id: mock
+    type: mock
+    locality: local
+    enabled: true
+
+  - id: xiaomimimo
+    type: openai_speech
+    locality: online
+    enabled: false
+    base_url: https://api.xiaomimimo.com/v1
+    api_key: ""
+    model: mimo-v2.5-tts
+    voice: 冰糖
+
+  - id: gpt-sovits
+    type: gpt_sovits
+    locality: local
+    enabled: false
+    base_url: http://127.0.0.1:9880
+
+profiles:
+  - id: group-tts/auto
+    kind: tts
+    members:
+      - provider: espeak
+        role: primary
+      - provider: mock
+        role: fallback
+
+  - id: group-tts/quality
+    kind: tts
+    members:
+      - provider: gpt-sovits
+        role: primary
+      - provider: espeak
+        role: fallback

@@ -1,0 +1,39 @@
+networks:
+  1panel-network:
+    external: true
+
+services:
+  tts:
+    # ==========================================================
+    # 镜像切换（二选一：通过注释一键切换在线镜像 / 本地构建）
+    # ==========================================================
+    # 【方式 1：使用已导入 / 已发布的镜像（默认）】
+    image: ghcr.1ms.run/yegetables/tts-docker:latest
+    pull_policy: missing
+
+    # 【方式 2：本地源码构建（注释掉上面 image，取消下面 build 注释）】
+    # build:
+    #   context: .
+    #   args:
+    #     APT_MIRROR: "https://mirrors.ustc.edu.cn"
+    #     PIP_INDEX_URL: "https://mirrors.huaweicloud.com/repository/pypi/simple"
+
+    container_name: tts-gateway
+    restart: unless-stopped
+    ports:
+      # 随机高位端口，和 asr-docker 的 58715 相邻
+      - "${TTS_PORT:-58716}:8000"
+
+    networks:
+      - 1panel-network
+
+    environment:
+      TZ: Asia/Shanghai
+      # 仅用于 /admin/* 控制台
+      ADMIN_SECRET: "${ADMIN_SECRET:-change-me}"
+      # 可选：设置后 /v1/* 需要 Authorization: Bearer <API_KEY>
+      API_KEY: "${API_KEY:-}"
+      DATA_DIR: /data
+
+    volumes:
+      - ./data:/data
