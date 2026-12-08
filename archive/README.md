@@ -12,12 +12,3 @@
 - 其中 `.github/`、`docker-compose.yml`、`README.md` 都停留在独立仓库时期的形态，
   不要照着部署。
 - 快照里没有 `.env`，也没有任何真实密钥。
-
-## tries-opencode-docs/
-
-旧工作区 `~/Work/tries/opencode/docs/` 的原样快照（2026-12-08）：
-
-- `protocol-draft.md`、`stt-research.md` 与仓库 `docs/protocol-v0.1.md`、`docs/stt-research.md`
-  字节一致，留在这里只为保留当时的目录形态。
-- `workbuddy-核实-20261208.md` 是 DeepSeek 渠道额度核实，和 voice-gateway 无关，
-  属于别的项目，放在 archive 里避免污染 `docs/`。
